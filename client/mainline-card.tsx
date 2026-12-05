@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import type { MainlineEntry } from "../shared/types";
 import { formatModelName } from "./model-formatter";
+import { useSessionPreview, type SessionPreview } from "./session-preview";
 import { isStateHovered, useHubPalette } from "./theme";
 import { formatRelativeTime } from "./time-ago";
 
@@ -20,9 +21,17 @@ const SWIPE_SNAP_THRESHOLD = 28;
 const WHEEL_OPEN_THRESHOLD = 24;
 const WHEEL_CLOSE_THRESHOLD = -18;
 
+export interface PreviewHoverPayload {
+  readonly entryId: string;
+  readonly title: string;
+  readonly preview: SessionPreview;
+  readonly target: unknown;
+}
+
 interface MainlineCardProps {
   readonly entry: MainlineEntry;
   readonly now: number;
+  readonly ownHost: { readonly id: string; readonly label: string };
   readonly projectLabel: string;
   readonly showProjectName: boolean;
   readonly showHostBadge: boolean;
@@ -36,11 +45,14 @@ interface MainlineCardProps {
   readonly onOpenSession: (agentId: string, serverId: string) => void;
   readonly onOpenChildren: (entry: MainlineEntry) => void;
   readonly onOpenActions: (entry: MainlineEntry) => void;
+  readonly onPreviewHoverStart?: (payload: PreviewHoverPayload) => void;
+  readonly onPreviewHoverEnd?: (entryId: string) => void;
 }
 
 export const MainlineCard = memo(function MainlineCard({
   entry,
   now,
+  ownHost,
   projectLabel,
   showProjectName,
   showHostBadge,
@@ -54,11 +66,15 @@ export const MainlineCard = memo(function MainlineCard({
   onOpenSession,
   onOpenChildren,
   onOpenActions,
+  onPreviewHoverStart,
+  onPreviewHoverEnd,
 }: MainlineCardProps) {
   const palette = useHubPalette();
   const [isHovered, setIsHovered] = useState(false);
+  const preview = useSessionPreview(entry.session, ownHost);
 
   const cardSlotRef = useRef<View>(null);
+  const previewRef = useRef<View>(null);
   const translateX = useRef(new Animated.Value(isSwiped ? -ARCHIVE_ACTION_WIDTH : 0)).current;
   const isSwipedRef = useRef(isSwiped);
   isSwipedRef.current = isSwiped;
@@ -205,16 +221,9 @@ export const MainlineCard = memo(function MainlineCard({
   const isAttention = effectiveStatus === "attention";
   const isError = effectiveAttentionKind === "error";
 
-  const hasDistinctWorkspace =
-    Boolean(session.workspaceName) &&
-    session.workspaceName !== session.projectName &&
-    session.workspaceName !== session.displayTitle &&
-    session.workspaceName !== session.title;
-
   const eyebrowParts: string[] = [];
   if (showHostBadge && session.serverLabel) eyebrowParts.push(session.serverLabel);
   if (showProjectName) eyebrowParts.push(projectLabel);
-  if (hasDistinctWorkspace) eyebrowParts.push(session.workspaceName);
   const eyebrow = eyebrowParts.join(" / ");
 
   const modelLabel = formatModelName(session.model, session.provider);
@@ -275,12 +284,17 @@ export const MainlineCard = memo(function MainlineCard({
 
   const handleBodyPress = () => {
     if (justSwipedRef.current) return;
+    onPreviewHoverEnd?.(entry.id);
     if (isSwiped) {
       onSwipeClose();
       return;
     }
     onOpenSession(session.id, session.serverId);
   };
+
+  const showPreviewTooltip = Boolean(
+    preview && (preview.fullText !== preview.text || preview.text.length > 36),
+  );
 
   return (
     <View
@@ -353,25 +367,15 @@ export const MainlineCard = memo(function MainlineCard({
               onPress={handleBodyPress}
               style={styles.titleArea}
             >
-              {eyebrow.length > 0 || (showMainBadge && session.isMain) || session.isOpenTab ? (
+              {eyebrow.length > 0 ? (
                 <View style={styles.eyebrowRow}>
-                  {showMainBadge && session.isMain ? (
-                    <Text selectable={false} style={[styles.mainTag, { color: palette.textMuted }]}>
-                      主 ·
-                    </Text>
-                  ) : null}
-                  {session.isOpenTab ? (
-                    <View style={[styles.openDot, { backgroundColor: palette.ink }]} />
-                  ) : null}
-                  {eyebrow.length > 0 ? (
-                    <Text
-                      selectable={false}
-                      numberOfLines={1}
-                      style={[styles.eyebrowText, { color: palette.textFaint }]}
-                    >
-                      {eyebrow}
-                    </Text>
-                  ) : null}
+                  <Text
+                    selectable={false}
+                    numberOfLines={1}
+                    style={[styles.eyebrowText, { color: palette.textFaint }]}
+                  >
+                    {eyebrow}
+                  </Text>
                 </View>
               ) : null}
 
@@ -382,6 +386,40 @@ export const MainlineCard = memo(function MainlineCard({
               >
                 {showMainBadge ? session.title : session.displayTitle}
               </Text>
+
+              {preview ? (
+                <View
+                  ref={previewRef}
+                  // @ts-expect-error react-native-web pointer hover handlers
+                  onMouseEnter={
+                    Platform.OS === "web" && showPreviewTooltip
+                      ? () =>
+                          onPreviewHoverStart?.({
+                            entryId: entry.id,
+                            title: showMainBadge ? session.title : session.displayTitle,
+                            preview,
+                            target: previewRef.current,
+                          })
+                      : undefined
+                  }
+                  onMouseLeave={
+                    Platform.OS === "web" && showPreviewTooltip
+                      ? () => onPreviewHoverEnd?.(entry.id)
+                      : undefined
+                  }
+                >
+                  <Text
+                    selectable={false}
+                    numberOfLines={2}
+                    style={[styles.previewText, { color: palette.textMuted }]}
+                  >
+                    <Text style={[styles.previewRole, { color: palette.textFaint }]}>
+                      {preview.role === "user" ? "我：" : "AI："}
+                    </Text>
+                    {preview.text}
+                  </Text>
+                </View>
+              ) : null}
 
               {matchedChildren.length > 0 ? (
                 <Text
@@ -563,16 +601,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 5,
   },
-  mainTag: {
-    fontSize: 11,
-    lineHeight: 15,
-    fontWeight: "500",
-  },
-  openDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-  },
   eyebrowText: {
     flex: 1,
     fontSize: 11.5,
@@ -584,6 +612,15 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: "500",
     letterSpacing: -0.15,
+  },
+  previewText: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: "400",
+    marginTop: 1,
+  },
+  previewRole: {
+    fontWeight: "500",
   },
   matchHint: {
     fontSize: 11.5,

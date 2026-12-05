@@ -1,15 +1,27 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, Modal, useToast } from "@getpaseo/plugin/client/react-native";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  FlatList,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+} from "react-native";
 import { ActionModal } from "./action-modal";
 import { ChildrenModal } from "./children-modal";
 import { buildDisplayRows, projectBucketKey, type DisplayRow } from "./data-loader";
 import { HubHeader } from "./hub-header";
-import { MainlineCard } from "./mainline-card";
+import { MainlineCard, type PreviewHoverPayload } from "./mainline-card";
 import { SessionDrawer } from "./session-drawer";
+import type { SessionPreview } from "./session-preview";
 import { isStateHovered, ThemePaletteProvider, useHubPalette } from "./theme";
 import { useSessions } from "./use-sessions";
+import { measureRelativeRect, type RelativeRect } from "./web";
 import type { MainlineEntry } from "../shared/types";
 
 const GRID_GAP = 10;
@@ -94,6 +106,65 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
   const [actionEntryId, setActionEntryId] = useState<string | null>(null);
   const [drawerEntryId, setDrawerEntryId] = useState<string | null>(null);
   const [swipedEntryId, setSwipedEntryId] = useState<string | null>(null);
+  const [hoveredTooltip, setHoveredTooltip] = useState<{
+    readonly entryId: string;
+    readonly title: string;
+    readonly preview: SessionPreview;
+    readonly rect: RelativeRect;
+  } | null>(null);
+
+  const containerRef = useRef<View>(null);
+  const openTooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeTooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearTooltipTimers = useCallback(() => {
+    if (openTooltipTimerRef.current) {
+      clearTimeout(openTooltipTimerRef.current);
+      openTooltipTimerRef.current = null;
+    }
+    if (closeTooltipTimerRef.current) {
+      clearTimeout(closeTooltipTimerRef.current);
+      closeTooltipTimerRef.current = null;
+    }
+  }, []);
+
+  const hideTooltipNow = useCallback(() => {
+    clearTooltipTimers();
+    setHoveredTooltip(null);
+  }, [clearTooltipTimers]);
+
+  const handlePreviewHoverStart = useCallback(
+    (payload: PreviewHoverPayload) => {
+      clearTooltipTimers();
+      openTooltipTimerRef.current = setTimeout(() => {
+        const rect = measureRelativeRect(payload.target, containerRef.current);
+        if (!rect) return;
+        setHoveredTooltip({
+          entryId: payload.entryId,
+          title: payload.title,
+          preview: payload.preview,
+          rect,
+        });
+      }, 220);
+    },
+    [clearTooltipTimers],
+  );
+
+  const handlePreviewHoverEnd = useCallback(
+    (entryId: string) => {
+      if (openTooltipTimerRef.current) {
+        clearTimeout(openTooltipTimerRef.current);
+        openTooltipTimerRef.current = null;
+      }
+      if (closeTooltipTimerRef.current) clearTimeout(closeTooltipTimerRef.current);
+      closeTooltipTimerRef.current = setTimeout(() => {
+        setHoveredTooltip((prev) => (prev && prev.entryId === entryId ? null : prev));
+      }, 130);
+    },
+    [],
+  );
+
+  useEffect(() => () => clearTooltipTimers(), [clearTooltipTimers]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -264,9 +335,12 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
   const renderRow = useCallback(
     ({ item }: { item: DisplayRow }) => {
       if (item.type === "section") {
-        const displayTitle = item.isSingleBucket || item.key === "sec:__attention__"
-          ? item.title
-          : (bucketByProjectTitle.get(item.title) ?? item.title);
+        const displayTitle =
+          item.isSingleBucket ||
+          item.key === "sec:__attention__" ||
+          item.key === "sec:__running__"
+            ? item.title
+            : (bucketByProjectTitle.get(item.title) ?? item.title);
         const canPin = Boolean(item.projectBucketId && item.projectName);
         return (
           <View style={styles.sectionHeader}>
@@ -345,6 +419,7 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
               key={entry.id}
               entry={entry}
               now={now}
+              ownHost={host}
               projectLabel={formatProjectName(entry.session.projectId, entry.session.projectName)}
               showProjectName={item.showProjectOnCard}
               showHostBadge={isAllHosts}
@@ -352,12 +427,26 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
               isSelected={drawerEntryId === entry.id}
               isSwiped={swipedEntryId === entry.id}
               isArchiving={isArchiving}
-              onSwipeOpen={handleSwipeOpen}
+              onSwipeOpen={(id) => {
+                hideTooltipNow();
+                handleSwipeOpen(id);
+              }}
               onSwipeClose={handleSwipeClose}
               onArchiveEntry={handleArchiveEntry}
-              onOpenSession={() => setDrawerEntryId(entry.id)}
-              onOpenChildren={(e) => setChildrenEntryId(e.id)}
-              onOpenActions={(e) => setActionEntryId(e.id)}
+              onOpenSession={() => {
+                hideTooltipNow();
+                setDrawerEntryId(entry.id);
+              }}
+              onOpenChildren={(e) => {
+                hideTooltipNow();
+                setChildrenEntryId(e.id);
+              }}
+              onOpenActions={(e) => {
+                hideTooltipNow();
+                setActionEntryId(e.id);
+              }}
+              onPreviewHoverStart={handlePreviewHoverStart}
+              onPreviewHoverEnd={handlePreviewHoverEnd}
             />
           ))}
           {Array.from({ length: emptySlots }, (_, idx) => (
@@ -372,9 +461,13 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
       drawerEntryId,
       formatProjectName,
       handleArchiveEntry,
+      handlePreviewHoverEnd,
+      handlePreviewHoverStart,
       handleSwipeClose,
       handleSwipeOpen,
       handleTogglePin,
+      hideTooltipNow,
+      host,
       isAllHosts,
       isArchiving,
       now,
@@ -392,7 +485,11 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
   const drawerWidth = Math.min(540, Math.max(400, Math.round(resolvedContainerWidth * 0.43)));
 
   return (
-    <View onLayout={handleLayout} style={[styles.container, { backgroundColor: palette.canvas }]}>
+    <View
+      ref={containerRef}
+      onLayout={handleLayout}
+      style={[styles.container, { backgroundColor: palette.canvas }]}
+    >
       <View
         onLayout={handleLeftPaneLayout}
         style={styles.leftPane}
@@ -458,7 +555,14 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
               key="unified-grid"
               data={displayRows}
               keyExtractor={(item) => item.key}
-              onScrollBeginDrag={handleSwipeClose}
+              initialNumToRender={10}
+              maxToRenderPerBatch={6}
+              windowSize={7}
+              onScrollBeginDrag={() => {
+                hideTooltipNow();
+                handleSwipeClose();
+              }}
+              onScroll={Platform.OS === "web" ? hideTooltipNow : undefined}
               contentContainerStyle={[
                 styles.listContent,
                 { paddingHorizontal: gutter, paddingBottom: 36 },
@@ -564,6 +668,73 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
           );
         }}
       />
+
+      {Platform.OS === "web" && hoveredTooltip ? (
+        (() => {
+          const { rect, preview, title } = hoveredTooltip;
+          const tooltipWidth = Math.min(390, Math.max(260, rect.containerWidth - 24));
+          const left = Math.max(
+            12,
+            Math.min(rect.left, rect.containerWidth - tooltipWidth - 12),
+          );
+          const spaceBelow = rect.containerHeight - (rect.top + rect.height);
+          const placeAbove = spaceBelow < 240 && rect.top > 180;
+          const maxHeight = Math.min(
+            260,
+            Math.max(120, (placeAbove ? rect.top : spaceBelow) - 16),
+          );
+          const posStyle = placeAbove
+            ? { bottom: rect.containerHeight - rect.top + 6, left, width: tooltipWidth, maxHeight }
+            : { top: rect.top + rect.height + 6, left, width: tooltipWidth, maxHeight };
+
+          return (
+            <View pointerEvents="box-none" style={styles.tooltipLayer}>
+              <View
+                // @ts-expect-error react-native-web pointer hover handlers
+                onMouseEnter={() => {
+                  if (closeTooltipTimerRef.current) {
+                    clearTimeout(closeTooltipTimerRef.current);
+                    closeTooltipTimerRef.current = null;
+                  }
+                }}
+                onMouseLeave={hideTooltipNow}
+                style={[
+                  styles.tooltipBox,
+                  posStyle,
+                  {
+                    backgroundColor: palette.isDark ? palette.cardHover : palette.canvas,
+                    borderColor: palette.hairlineHover,
+                  },
+                  Platform.OS === "web"
+                    ? ({
+                        boxShadow: palette.isDark
+                          ? "0 10px 28px rgba(0,0,0,0.45)"
+                          : "0 10px 28px rgba(0,0,0,0.12)",
+                      } as object)
+                    : null,
+                ]}
+              >
+                <View style={[styles.tooltipHeader, { borderBottomColor: palette.hairline }]}>
+                  <Text style={[styles.tooltipRole, { color: palette.textMuted }]}>
+                    {preview.role === "user" ? "用户消息" : "AI 回复"}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.tooltipTitle, { color: palette.textFaint }]}>
+                    · {title}
+                  </Text>
+                </View>
+                <ScrollView
+                  style={styles.tooltipScroll}
+                  contentContainerStyle={styles.tooltipScrollContent}
+                >
+                  <Text selectable style={[styles.tooltipBody, { color: palette.text }]}>
+                    {preview.fullText}
+                  </Text>
+                </ScrollView>
+              </View>
+            </View>
+          );
+        })()
+      ) : null}
     </View>
   );
 }
@@ -737,5 +908,47 @@ const styles = StyleSheet.create({
     width: "48%",
     height: 9,
     borderRadius: 4,
+  },
+  tooltipLayer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 40,
+  },
+  tooltipBox: {
+    position: "absolute",
+    borderRadius: 8,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  tooltipHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+  },
+  tooltipRole: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: "600",
+  },
+  tooltipTitle: {
+    flex: 1,
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  tooltipScroll: {
+    flexGrow: 0,
+  },
+  tooltipScrollContent: {
+    padding: 12,
+  },
+  tooltipBody: {
+    fontSize: 12.5,
+    lineHeight: 19,
   },
 });

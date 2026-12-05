@@ -275,19 +275,20 @@ function compareChildren(a: UnifiedSession, b: UnifiedSession): number {
   return b.updatedAt - a.updatedAt;
 }
 
-function compareEntries(a: MainlineEntry, b: MainlineEntry): number {
-  const aUrgent = a.effectiveStatus === "attention" ? 1 : 0;
-  const bUrgent = b.effectiveStatus === "attention" ? 1 : 0;
-  if (aUrgent !== bUrgent) return bUrgent - aUrgent;
-
-  const aRun = a.effectiveStatus === "running" ? 1 : 0;
-  const bRun = b.effectiveStatus === "running" ? 1 : 0;
-  if (aRun !== bRun) return bRun - aRun;
-
-  if (a.session.isMain !== b.session.isMain) {
-    return a.session.isMain ? -1 : 1;
+function entryTierWeight(entry: MainlineEntry): number {
+  if (entry.effectiveStatus === "attention") {
+    return entry.effectiveAttentionKind === "permission" || entry.effectiveAttentionKind === "error"
+      ? 400
+      : 200;
   }
+  if (entry.effectiveStatus === "running") return 300;
+  if (entry.effectiveStatus === "idle") return 150;
+  return 100;
+}
 
+function compareEntries(a: MainlineEntry, b: MainlineEntry): number {
+  const diff = entryTierWeight(b) - entryTierWeight(a);
+  if (diff !== 0) return diff;
   return b.latestActivityAt - a.latestActivityAt;
 }
 
@@ -632,7 +633,25 @@ export function buildDisplayRows(
   const promotedIds = new Set<string>();
 
   if (promoteAttentionSection) {
-    const attentionEntries = filteredEntries.filter((e) => e.effectiveStatus === "attention");
+    const runningEntries = filteredEntries
+      .filter((e) => e.effectiveStatus === "running")
+      .sort((a, b) => b.latestActivityAt - a.latestActivityAt);
+    if (runningEntries.length > 0) {
+      for (const e of runningEntries) promotedIds.add(e.id);
+      rows.push({
+        type: "section",
+        key: "sec:__running__",
+        title: "运行中",
+        count: runningEntries.length,
+        runningCount: runningEntries.length,
+        attentionCount: 0,
+      });
+      rows.push(...chunkIntoGridRows(runningEntries, columns, "sec:__running__", true));
+    }
+
+    const attentionEntries = filteredEntries
+      .filter((e) => e.effectiveStatus === "attention")
+      .sort(compareEntries);
     if (attentionEntries.length > 0) {
       for (const e of attentionEntries) promotedIds.add(e.id);
       rows.push({
@@ -664,6 +683,10 @@ export function buildDisplayRows(
       entries: remaining,
       runningCount: remaining.filter((e) => e.effectiveStatus === "running").length,
       attentionCount: remaining.filter((e) => e.effectiveStatus === "attention").length,
+      lastUpdatedAt: remaining.reduce(
+        (maxAt, entry) => Math.max(maxAt, entry.latestActivityAt),
+        0,
+      ),
     };
 
     if (pinned) {
@@ -674,6 +697,9 @@ export function buildDisplayRows(
       multiBuckets.push(updatedBucket);
     }
   }
+
+  multiBuckets.sort((a, b) => b.lastUpdatedAt - a.lastUpdatedAt);
+  singleEntries.sort(compareEntries);
 
   for (const bucket of pinnedBuckets) {
     rows.push({

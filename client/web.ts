@@ -179,6 +179,43 @@ export function subscribePasteImages(
   };
 }
 
+export interface RelativeRect {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly containerWidth: number;
+  readonly containerHeight: number;
+}
+
+/**
+ * Measures a Web element's bounding rect relative to a container element.
+ * Returns null on native platforms.
+ */
+export function measureRelativeRect(target: unknown, container: unknown): RelativeRect | null {
+  if (Platform.OS !== "web") return null;
+  const el = target as { getBoundingClientRect?: () => DOMRect } | null;
+  const root = container as { getBoundingClientRect?: () => DOMRect } | null;
+  if (
+    !el ||
+    !root ||
+    typeof el.getBoundingClientRect !== "function" ||
+    typeof root.getBoundingClientRect !== "function"
+  ) {
+    return null;
+  }
+  const r = el.getBoundingClientRect();
+  const c = root.getBoundingClientRect();
+  return {
+    left: r.left - c.left,
+    top: r.top - c.top,
+    width: r.width,
+    height: r.height,
+    containerWidth: c.width,
+    containerHeight: c.height,
+  };
+}
+
 /**
  * Opens a native file picker for images on Web. No-op on non-web platforms.
  */
