@@ -170,7 +170,7 @@ export function ActionModal({
               style={[styles.bottomBtn, { borderWidth: 1, borderColor: palette.hairline }]}
             >
               <Icon name="ArrowUpRight" size={13} color={palette.text} />
-              <Text style={[styles.bottomBtnText, { color: palette.text }]}>完整页打开</Text>
+              <Text style={[styles.bottomBtnText, { color: palette.text }]}>进入会话</Text>
             </Pressable>
 
             <Pressable

@@ -12,7 +12,6 @@ import {
   type GestureResponderEvent,
 } from "react-native";
 import type { MainlineEntry } from "../shared/types";
-import { ProviderIcon } from "./provider-icon";
 import { useSessionPreview, type SessionPreview } from "./session-preview";
 import { isStateHovered, useHubPalette } from "./theme";
 import { formatRelativeTime } from "./time-ago";
@@ -394,7 +393,7 @@ export const MainlineCard = memo(function MainlineCard({
             },
           ]}
         >
-          {/* Top: Eyebrow + Primary Title + Direct Full-Page & Menu Triggers */}
+          {/* Top: Eyebrow + Primary Title + Quiet Menu Trigger */}
           <View style={styles.topRow}>
             <Pressable
               accessibilityRole="button"
@@ -423,61 +422,27 @@ export const MainlineCard = memo(function MainlineCard({
               </Text>
             </Pressable>
 
-            <View style={styles.topActions}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`在完整页打开: ${session.displayTitle}`}
-                onPress={handleFullSessionPress}
-                style={(state) => [
-                  styles.openFullBtn,
-                  {
-                    backgroundColor: isStateHovered(state)
-                      ? palette.subtleFillHover
-                      : palette.subtleFill,
-                    borderColor: isStateHovered(state)
-                      ? palette.hairlineHover
-                      : palette.hairline,
-                  },
-                ]}
-              >
-                <Text
-                  selectable={false}
-                  style={[
-                    styles.openFullText,
-                    { color: isHovered ? palette.text : palette.textMuted },
-                  ]}
-                >
-                  完整页
-                </Text>
-                <Icon
-                  name="ArrowUpRight"
-                  size={11}
-                  color={isHovered ? palette.text : palette.textMuted}
-                />
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="会话操作"
-                onPress={() => {
-                  if (justSwipedRef.current) return;
-                  if (isSwiped) {
-                    onSwipeClose();
-                    return;
-                  }
-                  onOpenActions(entry);
-                }}
-                style={(state) => [
-                  styles.moreBtn,
-                  {
-                    opacity: Platform.OS === "web" ? (isHovered || isStateHovered(state) ? 0.85 : 0.32) : 0.65,
-                    backgroundColor: isStateHovered(state) ? palette.subtleFill : "transparent",
-                  },
-                ]}
-              >
-                <Icon name="MoreHorizontal" size={14} color={palette.textMuted} />
-              </Pressable>
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="会话操作"
+              onPress={() => {
+                if (justSwipedRef.current) return;
+                if (isSwiped) {
+                  onSwipeClose();
+                  return;
+                }
+                onOpenActions(entry);
+              }}
+              style={(state) => [
+                styles.moreBtn,
+                {
+                  opacity: Platform.OS === "web" ? (isHovered || isStateHovered(state) ? 0.85 : 0.28) : 0.65,
+                  backgroundColor: isStateHovered(state) ? palette.subtleFill : "transparent",
+                },
+              ]}
+            >
+              <Icon name="MoreHorizontal" size={14} color={palette.textMuted} />
+            </Pressable>
           </View>
 
           {preview || matchedChildren.length > 0 ? (
@@ -538,30 +503,57 @@ export const MainlineCard = memo(function MainlineCard({
 
           {/* Bottom: Typographic Footer */}
           <View style={styles.footerRow}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={handleBodyPress}
-              style={styles.footerLeft}
-            >
-              <ProviderIcon
-                provider={session.provider}
-                color={palette.textMuted}
-                borderColor={palette.hairline}
-                size={13}
-              />
+            <View style={styles.footerLeft}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`进入会话: ${session.displayTitle}`}
+                onPress={handleFullSessionPress}
+                style={(state) => [
+                  styles.openFullBtn,
+                  {
+                    backgroundColor: isStateHovered(state)
+                      ? palette.subtleFillHover
+                      : palette.subtleFill,
+                    borderColor: isStateHovered(state)
+                      ? palette.hairlineHover
+                      : palette.hairline,
+                  },
+                ]}
+              >
+                <Text
+                  selectable={false}
+                  style={[
+                    styles.openFullText,
+                    { color: isHovered ? palette.text : palette.textMuted },
+                  ]}
+                >
+                  进入会话
+                </Text>
+                <Icon
+                  name="ArrowUpRight"
+                  size={11}
+                  color={isHovered ? palette.text : palette.textMuted}
+                />
+              </Pressable>
 
-              {statusDotColor && statusText ? (
-                <View style={styles.statusInline}>
-                  <View style={[styles.statusDot, { backgroundColor: statusDotColor }]} />
-                  <Text
-                    selectable={false}
-                    style={[styles.statusLabel, { color: statusTextColor }]}
-                  >
-                    {statusText}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={handleBodyPress}
+                style={styles.footerStatusTap}
+              >
+                {statusDotColor && statusText ? (
+                  <View style={styles.statusInline}>
+                    <View style={[styles.statusDot, { backgroundColor: statusDotColor }]} />
+                    <Text
+                      selectable={false}
+                      style={[styles.statusLabel, { color: statusTextColor }]}
+                    >
+                      {statusText}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            </View>
 
             <View style={styles.footerRight}>
               {children.length > 0 ? (
@@ -679,20 +671,15 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 8,
   },
-  topActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    flexShrink: 0,
-  },
   openFullBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
     borderRadius: 4,
     borderWidth: 1,
+    flexShrink: 0,
   },
   openFullText: {
     fontSize: 11,
@@ -749,6 +736,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    overflow: "hidden",
+  },
+  footerStatusTap: {
+    flex: 1,
+    minHeight: 20,
+    flexDirection: "row",
+    alignItems: "center",
     overflow: "hidden",
   },
   statusInline: {

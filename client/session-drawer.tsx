@@ -681,7 +681,7 @@ export function SessionDrawer({
         <View style={styles.headerActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="在完整会话页面打开"
+            accessibilityLabel="进入会话页面"
             onPress={() => onOpenFullSession(session.id, session.serverId)}
             style={(state) => [
               styles.openFullBtn,
@@ -691,7 +691,7 @@ export function SessionDrawer({
               },
             ]}
           >
-            <Text style={[styles.openFullText, { color: palette.text }]}>完整页</Text>
+            <Text style={[styles.openFullText, { color: palette.text }]}>进入会话</Text>
             <Icon name="ArrowUpRight" size={12} color={palette.textMuted} />
           </Pressable>
 
