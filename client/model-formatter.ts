@@ -1,78 +1,90 @@
 /**
  * Normalizes technical/raw model strings into human-friendly short badges.
- * e.g.:
- *   "cpa-gpt/gemini-3.7-flash-high" -> "Gemini 3.7"
- *   "ollama-cloud/deepseek-v4.1-flash" -> "DeepSeek V4.1"
- *   "cline-pass/deepseek-v4.1-flash" -> "DeepSeek V4.1"
+ * Handles newer families such as:
+ *   "gemini-4-hydrogen" -> "Gemini 4 Hydrogen"
+ *   "gemini-4-neon" -> "Gemini 4 Neon"
+ *   "gpt-6.2-sol" -> "GPT-6.2"
+ *   "gpt-6.2-astra" -> "GPT-6.2 Astra"
  *   "claude-opus-5-5" -> "Opus 5.5"
- *   "claude-3-7-sonnet-20250219" -> "Claude 3.7"
- *   "gpt-5.6-sol" -> "GPT-5.6"
+ *   "claude-fable-5-2" -> "Fable 5.2"
+ *   "ollama-cloud/deepseek-v4.1-flash:1017" -> "DeepSeek V4.1"
  */
-export function formatModelName(rawModel?: string | null): string | null {
-  if (!rawModel) return null;
-  const trimmed = rawModel.trim();
+export function formatModelName(rawModel?: string | null, provider?: string): string | null {
+  const target = rawModel || provider;
+  if (!target) return null;
+  const trimmed = target.trim();
   if (trimmed.length === 0) return null;
 
-  // Extract after provider slash if present (e.g. "cpa-gpt/gemini-3.7-flash-high" -> "gemini-3.7-flash-high")
   const slashIdx = trimmed.lastIndexOf("/");
-  const modelPart = slashIdx !== -1 ? trimmed.slice(slashIdx + 1) : trimmed;
+  const afterSlash = slashIdx !== -1 ? trimmed.slice(slashIdx + 1) : trimmed;
+  const colonIdx = afterSlash.indexOf(":");
+  const modelPart = colonIdx !== -1 ? afterSlash.slice(0, colonIdx) : afterSlash;
   const lower = modelPart.toLowerCase();
 
   // 1. Claude / Anthropic
   if (lower.includes("opus")) {
-    const versionMatch = lower.match(/(\d+)[._-](\d+)/);
-    return versionMatch ? `Opus ${versionMatch[1]}.${versionMatch[2]}` : "Claude Opus";
+    const ver = lower.match(/(\d+)[._-](\d+)/);
+    return ver ? `Opus ${ver[1]}.${ver[2]}` : "Opus";
+  }
+  if (lower.includes("fable")) {
+    const ver = lower.match(/(\d+)[._-](\d+)/);
+    return ver ? `Fable ${ver[1]}.${ver[2]}` : "Fable";
   }
   if (lower.includes("sonnet")) {
-    const versionMatch = lower.match(/(\d+)[._-](\d+)/);
-    return versionMatch ? `Sonnet ${versionMatch[1]}.${versionMatch[2]}` : "Claude Sonnet";
+    const ver = lower.match(/(\d+)[._-](\d+)/);
+    return ver ? `Sonnet ${ver[1]}.${ver[2]}` : "Sonnet";
   }
   if (lower.includes("haiku")) {
-    const versionMatch = lower.match(/(\d+)[._-](\d+)/);
-    return versionMatch ? `Haiku ${versionMatch[1]}.${versionMatch[2]}` : "Claude Haiku";
+    const ver = lower.match(/(\d+)[._-](\d+)/);
+    return ver ? `Haiku ${ver[1]}.${ver[2]}` : "Haiku";
   }
   if (lower.startsWith("claude")) {
-    const versionMatch = lower.match(/(\d+)[._-](\d+)/);
-    return versionMatch ? `Claude ${versionMatch[1]}.${versionMatch[2]}` : "Claude";
+    const ver = lower.match(/(\d+)[._-](\d+)/);
+    return ver ? `Claude ${ver[1]}.${ver[2]}` : "Claude";
   }
 
-  // 2. Gemini / Google
+  // 2. Gemini / Google (supports gemini-4-neon, gemini-4-hydrogen, gemini-3.7-flash)
   if (lower.includes("gemini")) {
-    const versionMatch = lower.match(/(\d+)[._-](\d+)/);
-    const ver = versionMatch ? ` ${versionMatch[1]}.${versionMatch[2]}` : "";
-    return lower.includes("flash") ? `Gemini${ver} Flash` : `Gemini${ver}`;
+    const decVer = lower.match(/gemini[._-]?(\d+)[._-](\d+)/);
+    const majVer = decVer ? null : lower.match(/gemini[._-]?(\d+)/);
+    const ver = decVer ? ` ${decVer[1]}.${decVer[2]}` : majVer ? ` ${majVer[1]}` : "";
+    if (lower.includes("hydrogen")) return `Gemini${ver} Hydrogen`;
+    if (lower.includes("neon")) return `Gemini${ver} Neon`;
+    if (lower.includes("carbon")) return `Gemini${ver} Carbon`;
+    if (lower.includes("argon")) return `Gemini${ver} Argon`;
+    if (lower.includes("flash")) return `Gemini${ver} Flash`;
+    return `Gemini${ver}`;
   }
 
   // 3. DeepSeek
   if (lower.includes("deepseek")) {
-    const versionMatch = lower.match(/v?(\d+)[._-](\d+)/);
-    return versionMatch ? `DeepSeek V${versionMatch[1]}.${versionMatch[2]}` : "DeepSeek";
+    const ver = lower.match(/v?(\d+)[._-](\d+)/);
+    return ver ? `DeepSeek V${ver[1]}.${ver[2]}` : "DeepSeek";
   }
 
-  // 4. OpenAI GPT
+  // 4. OpenAI GPT (supports gpt-6.2-sol, gpt-6.2-astra, gpt-6-astra, gpt-5.6-sol)
   if (lower.includes("gpt")) {
-    const versionMatch = lower.match(/gpt[._-]?(\d+)[._-](\d+)/);
-    if (versionMatch) return `GPT-${versionMatch[1]}.${versionMatch[2]}`;
+    const decVer = lower.match(/gpt[._-]?(\d+)[._-](\d+)/);
+    const majVer = decVer ? null : lower.match(/gpt[._-]?(\d+)/);
+    const base = decVer ? `GPT-${decVer[1]}.${decVer[2]}` : majVer ? `GPT-${majVer[1]}` : "GPT";
+    if (lower.includes("astra")) return `${base} Astra`;
+    if (lower.includes("terra")) return `${base} Terra`;
+    if (lower.includes("luna")) return `${base} Luna`;
     if (lower.includes("4o")) return "GPT-4o";
     if (lower.includes("4-turbo")) return "GPT-4 Turbo";
-    if (lower.includes("o1")) return "o1";
-    if (lower.includes("o3")) return "o3";
-    return "GPT";
+    return base;
   }
 
-  // 5. Qwen
+  // 5. Qwen / Llama
   if (lower.includes("qwen")) {
-    const versionMatch = lower.match(/(\d+)[._-](\d+)/);
-    return versionMatch ? `Qwen ${versionMatch[1]}.${versionMatch[2]}` : "Qwen";
+    const ver = lower.match(/(\d+)[._-](\d+)/);
+    return ver ? `Qwen ${ver[1]}.${ver[2]}` : "Qwen";
   }
-
-  // 6. Llama / Mistral
   if (lower.includes("llama")) {
-    const versionMatch = lower.match(/(\d+)/);
-    return versionMatch ? `Llama ${versionMatch[1]}` : "Llama";
+    const ver = lower.match(/(\d+)/);
+    return ver ? `Llama ${ver[1]}` : "Llama";
   }
 
-  // Fallback: take up to first hyphen/token and uppercase cleanly
-  const clean = modelPart.split(/[-_]/)[0];
+  const clean = modelPart.split(/[-_]/)[0] || modelPart;
   return clean.length <= 12 ? clean.toUpperCase() : clean.slice(0, 10);
 }

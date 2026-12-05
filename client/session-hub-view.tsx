@@ -1,29 +1,67 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/react-native";
-import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import type { ProjectGroup, UnifiedSession } from "../shared/types";
-import { FilterTabs } from "./filter-tabs";
-import { ProjectGroupCard } from "./project-group-card";
-import { SearchBar } from "./search-bar";
-import { SessionCard } from "./session-card";
-import { SessionRow } from "./session-row";
+import { Icon, Modal, useToast } from "@getpaseo/plugin/client/react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { ActionModal } from "./action-modal";
+import { ChildrenModal } from "./children-modal";
+import { buildDisplayRows, projectBucketKey, type DisplayRow } from "./data-loader";
+import { HubHeader } from "./hub-header";
+import { MainlineCard } from "./mainline-card";
+import { SessionDrawer } from "./session-drawer";
+import { isStateHovered, ThemePaletteProvider, useHubPalette } from "./theme";
 import { useSessions } from "./use-sessions";
+import type { MainlineEntry } from "../shared/types";
 
-export function SessionHubView({ theme, layout, host, navigation }: PluginSurfaceProps) {
+const GRID_GAP = 10;
+const MIN_CARD_WIDTH = 300;
+const MAX_COLUMNS = 4;
+const MAX_CONTENT_WIDTH = 1360;
+
+function SkeletonGrid({ columns, gutter }: { readonly columns: number; readonly gutter: number }) {
+  const palette = useHubPalette();
+  const rows = [0, 1];
+  const cols = Array.from({ length: columns }, (_, i) => i);
+
+  return (
+    <View style={[styles.skeletonWrap, { paddingHorizontal: gutter }]}>
+      {rows.map((r) => (
+        <View key={r} style={styles.gridRow}>
+          {cols.map((c) => (
+            <View
+              key={c}
+              style={[
+                styles.skeletonCard,
+                {
+                  backgroundColor: palette.card,
+                  borderColor: palette.hairline,
+                },
+              ]}
+            >
+              <View style={[styles.skeletonLineShort, { backgroundColor: palette.subtleFill }]} />
+              <View style={[styles.skeletonLineLong, { backgroundColor: palette.subtleFill }]} />
+              <View style={[styles.skeletonLineMid, { backgroundColor: palette.subtleFill }]} />
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
+  const palette = useHubPalette();
+  const toast = useToast();
+
   const {
-    filteredSessions,
-    projectGroups,
+    filteredEntries,
+    projectBuckets,
     stats,
     hosts,
     selectedHostId,
+    isAllHosts,
     setSelectedHostId,
+    onlyMain,
+    setOnlyMain,
     isLoading,
     isFetching,
     error,
@@ -31,18 +69,32 @@ export function SessionHubView({ theme, layout, host, navigation }: PluginSurfac
     setSearchQuery,
     activeTab,
     setActiveTab,
-    viewMode,
-    setViewMode,
+    sortMode,
+    setSortMode,
     refetch,
-    archiveSession,
-    bulkArchiveClosed,
+    archiveSessions,
+    sweepStaleSubSessions,
     isArchiving,
-    renameSession,
+    renameWorkspace,
+    isRenaming,
+    sendMessageToSession,
+    getProjectZhName,
+    formatProjectName,
+    setProjectAlias,
+    pinnedProjects,
+    isProjectPinned,
+    toggleProjectPin,
   } = useSessions(host);
 
   const [now, setNow] = useState(() => Date.now());
+  const { width: windowWidth } = useWindowDimensions();
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [leftPaneWidth, setLeftPaneWidth] = useState(0);
+  const [childrenEntryId, setChildrenEntryId] = useState<string | null>(null);
+  const [actionEntryId, setActionEntryId] = useState<string | null>(null);
+  const [drawerEntryId, setDrawerEntryId] = useState<string | null>(null);
+  const [swipedEntryId, setSwipedEntryId] = useState<string | null>(null);
 
-  // Periodically refresh relative timestamps
   useEffect(() => {
     const timer = setInterval(() => {
       setNow(Date.now());
@@ -50,219 +102,640 @@ export function SessionHubView({ theme, layout, host, navigation }: PluginSurfac
     return () => clearInterval(timer);
   }, []);
 
-  const handleOpenSession = (agentId: string, serverId: string) => {
+  const handleLayout = useCallback((e: LayoutChangeEvent) => {
+    const w = Math.round(e.nativeEvent.layout.width);
+    setContainerWidth((prev) => (Math.abs(prev - w) >= 4 ? w : prev));
+  }, []);
+
+  const handleLeftPaneLayout = useCallback((e: LayoutChangeEvent) => {
+    const w = Math.round(e.nativeEvent.layout.width);
+    setLeftPaneWidth((prev) => (Math.abs(prev - w) >= 4 ? w : prev));
+  }, []);
+
+  const handleOpenSession = useCallback(
+    (agentId: string, serverId: string) => {
+      try {
+        if (navigation && typeof navigation.openAgent === "function") {
+          navigation.openAgent({ agentId, serverId });
+        }
+      } catch (err) {
+        console.error("Session Hub: failed to open agent", agentId, serverId, err);
+      }
+    },
+    [navigation],
+  );
+
+  const resolvedContainerWidth =
+    containerWidth > 0 ? containerWidth : leftPaneWidth > 0 ? leftPaneWidth : Math.max(0, windowWidth - 260);
+  const isWideSplit = !layout.compact && resolvedContainerWidth >= 920;
+  const effectiveListWidth = leftPaneWidth > 0 ? leftPaneWidth : resolvedContainerWidth;
+  const gutter = layout.compact || (effectiveListWidth > 0 && effectiveListWidth < 640) ? 12 : 24;
+
+  const columns = useMemo(() => {
+    if (effectiveListWidth <= 0) return layout.compact ? 1 : 3;
+    const capped = Math.min(effectiveListWidth, MAX_CONTENT_WIDTH);
+    const usable = Math.max(240, capped - gutter * 2);
+    return Math.max(
+      1,
+      Math.min(MAX_COLUMNS, Math.floor((usable + GRID_GAP) / (MIN_CARD_WIDTH + GRID_GAP))),
+    );
+  }, [effectiveListWidth, gutter, layout.compact]);
+
+  const displayRows = useMemo(
+    () =>
+      buildDisplayRows(
+        projectBuckets,
+        filteredEntries,
+        sortMode,
+        columns,
+        activeTab === "all" && searchQuery.trim().length === 0,
+        pinnedProjects,
+      ),
+    [activeTab, columns, filteredEntries, pinnedProjects, projectBuckets, searchQuery, sortMode],
+  );
+
+  const childrenModalEntry = useMemo(
+    () => (childrenEntryId ? filteredEntries.find((e) => e.id === childrenEntryId) ?? null : null),
+    [childrenEntryId, filteredEntries],
+  );
+
+  const actionModalEntry = useMemo(
+    () => (actionEntryId ? filteredEntries.find((e) => e.id === actionEntryId) ?? null : null),
+    [actionEntryId, filteredEntries],
+  );
+
+  const drawerEntry = useMemo(
+    () => (drawerEntryId ? filteredEntries.find((e) => e.id === drawerEntryId) ?? null : null),
+    [drawerEntryId, filteredEntries],
+  );
+
+  const handleSweep = async () => {
     try {
-      if (navigation && typeof navigation.openAgent === "function") {
-        navigation.openAgent({ agentId, serverId });
+      const count = await sweepStaleSubSessions();
+      if (count > 0) {
+        toast.show(`已归档 ${count} 个已休眠子会话`, { variant: "success" });
       }
     } catch (err) {
-      console.error("Session Hub: failed to open agent", agentId, serverId, err);
+      toast.error(err instanceof Error ? err.message : "清理失败");
     }
   };
 
-  const colors = theme.colors;
-  const gutter = layout.compact ? 12 : 20;
+  const handleArchiveItems = useCallback(
+    async (items: readonly { agentId: string; serverId: string }[], customLabel?: string) => {
+      try {
+        await archiveSessions(items);
+        toast.show(
+          customLabel ?? (items.length === 1 ? "已归档会话" : `已归档 ${items.length} 个会话`),
+          { variant: "success" },
+        );
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "归档失败");
+      }
+    },
+    [archiveSessions, toast],
+  );
 
-  // 3 columns on standard desktop, 1 on compact/mobile
-  const isGrid = viewMode === "grid";
-  const numColumns = isGrid ? (layout.compact ? 1 : 3) : 1;
-  const listKey = isGrid ? (layout.compact ? "grid-1" : "grid-3") : "list-1";
+  const handleArchiveEntry = useCallback(
+    (entry: MainlineEntry) => {
+      const items = [
+        { agentId: entry.session.id, serverId: entry.session.serverId },
+        ...entry.children.map((child) => ({ agentId: child.id, serverId: child.serverId })),
+      ];
+      const msg =
+        entry.children.length > 0
+          ? `已归档会话及 ${entry.children.length} 个子会话`
+          : "已归档会话";
+      void handleArchiveItems(items, msg);
+    },
+    [handleArchiveItems],
+  );
 
-  const hasMultipleHosts = hosts.length > 1;
-  const showHostBadge = hasMultipleHosts && selectedHostId === "all";
+  const handleSwipeOpen = useCallback((entryId: string) => {
+    setSwipedEntryId(entryId);
+  }, []);
+
+  const handleSwipeClose = useCallback(() => {
+    setSwipedEntryId(null);
+  }, []);
+
+  const handleRenameWorkspace = async (workspaceId: string, title: string, serverId: string) => {
+    try {
+      await renameWorkspace(workspaceId, title, serverId);
+      toast.show("工作区已重命名", { variant: "success" });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "重命名失败");
+    }
+  };
+
+  const handleSendMessage = useCallback(
+    async (
+      agentId: string,
+      text: string,
+      serverId: string,
+      options?: {
+        messageId?: string;
+        images?: readonly { readonly data: string; readonly mimeType: string }[];
+      },
+    ) => {
+      await sendMessageToSession(agentId, text, serverId, options);
+    },
+    [sendMessageToSession],
+  );
+
+  const bucketByProjectTitle = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const b of projectBuckets) {
+      const realProjectId = b.entries[0]?.session.projectId ?? b.projectId;
+      map.set(b.projectName, formatProjectName(realProjectId, b.projectName));
+    }
+    return map;
+  }, [formatProjectName, projectBuckets]);
+
+  const handleTogglePin = useCallback(
+    (bucketKey: string, projectName: string) => {
+      const pinnedNow = toggleProjectPin(bucketKey, projectName);
+      toast.show(pinnedNow ? `已置顶 ${projectName}` : `已取消置顶 ${projectName}`, {
+        variant: "success",
+      });
+    },
+    [toast, toggleProjectPin],
+  );
+
+  const renderRow = useCallback(
+    ({ item }: { item: DisplayRow }) => {
+      if (item.type === "section") {
+        const displayTitle = item.isSingleBucket || item.key === "sec:__attention__"
+          ? item.title
+          : (bucketByProjectTitle.get(item.title) ?? item.title);
+        const canPin = Boolean(item.projectBucketId && item.projectName);
+        return (
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionLeft}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  { color: palette.text },
+                ]}
+              >
+                {displayTitle}
+              </Text>
+              <Text style={[styles.sectionCount, { color: palette.textFaint }]}>{item.count}</Text>
+            </View>
+            <View style={styles.sectionRight}>
+              {item.runningCount > 0 ? (
+                <View style={styles.sectionChip}>
+                  <View style={[styles.miniDot, { backgroundColor: palette.success }]} />
+                  <Text style={[styles.sectionChipText, { color: palette.textMuted }]}>
+                    {item.runningCount} 运行
+                  </Text>
+                </View>
+              ) : null}
+              {item.attentionCount > 0 ? (
+                <View style={styles.sectionChip}>
+                  <View style={[styles.miniDot, { backgroundColor: palette.warning }]} />
+                  <Text style={[styles.sectionChipText, { color: palette.textMuted }]}>
+                    {item.attentionCount} 需处理
+                  </Text>
+                </View>
+              ) : null}
+              {canPin ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={item.isPinned ? `取消置顶 ${item.projectName}` : `置顶 ${item.projectName}`}
+                  onPress={() => handleTogglePin(item.projectBucketId!, item.projectName!)}
+                  style={(state) => [
+                    styles.pinBtn,
+                    {
+                      backgroundColor: item.isPinned
+                        ? palette.subtleFill
+                        : isStateHovered(state)
+                          ? palette.subtleFill
+                          : "transparent",
+                      borderColor:
+                        item.isPinned || isStateHovered(state) ? palette.hairline : "transparent",
+                    },
+                  ]}
+                >
+                  <Icon
+                    name="Pin"
+                    size={12}
+                    color={item.isPinned ? palette.text : palette.textFaint}
+                  />
+                  <Text
+                    style={[
+                      styles.pinText,
+                      { color: item.isPinned ? palette.textMuted : palette.textFaint },
+                    ]}
+                  >
+                    {item.isPinned ? "已置顶" : "置顶"}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        );
+      }
+
+      const emptySlots = Math.max(0, columns - item.items.length);
+
+      return (
+        <View style={styles.gridRow}>
+          {item.items.map((entry) => (
+            <MainlineCard
+              key={entry.id}
+              entry={entry}
+              now={now}
+              projectLabel={formatProjectName(entry.session.projectId, entry.session.projectName)}
+              showProjectName={item.showProjectOnCard}
+              showHostBadge={isAllHosts}
+              showMainBadge={!onlyMain}
+              isSelected={drawerEntryId === entry.id}
+              isSwiped={swipedEntryId === entry.id}
+              isArchiving={isArchiving}
+              onSwipeOpen={handleSwipeOpen}
+              onSwipeClose={handleSwipeClose}
+              onArchiveEntry={handleArchiveEntry}
+              onOpenSession={() => setDrawerEntryId(entry.id)}
+              onOpenChildren={(e) => setChildrenEntryId(e.id)}
+              onOpenActions={(e) => setActionEntryId(e.id)}
+            />
+          ))}
+          {Array.from({ length: emptySlots }, (_, idx) => (
+            <View key={`empty-${idx}`} style={styles.gridSpacer} />
+          ))}
+        </View>
+      );
+    },
+    [
+      bucketByProjectTitle,
+      columns,
+      drawerEntryId,
+      formatProjectName,
+      handleArchiveEntry,
+      handleSwipeClose,
+      handleSwipeOpen,
+      handleTogglePin,
+      isAllHosts,
+      isArchiving,
+      now,
+      onlyMain,
+      palette.subtleFill,
+      palette.success,
+      palette.text,
+      palette.textFaint,
+      palette.textMuted,
+      palette.warning,
+      swipedEntryId,
+    ],
+  );
+
+  const drawerWidth = Math.min(540, Math.max(400, Math.round(resolvedContainerWidth * 0.43)));
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.surface0 }]}>
-      {/* 1. Header Area: Search Bar & Filter Tabs */}
-      <View style={[styles.header, { paddingHorizontal: gutter, paddingTop: gutter }]}>
-        <SearchBar
+    <View onLayout={handleLayout} style={[styles.container, { backgroundColor: palette.canvas }]}>
+      <View
+        onLayout={handleLeftPaneLayout}
+        style={styles.leftPane}
+      >
+        <HubHeader
           query={searchQuery}
           onChangeQuery={setSearchQuery}
-          viewMode={viewMode}
-          onChangeViewMode={setViewMode}
+          sortMode={sortMode}
+          onChangeSortMode={setSortMode}
+          onlyMain={onlyMain}
+          onToggleOnlyMain={() => setOnlyMain(!onlyMain)}
+          activeTab={activeTab}
+          onChangeTab={setActiveTab}
+          stats={stats}
           hosts={hosts}
           selectedHostId={selectedHostId}
           onChangeSelectedHostId={setSelectedHostId}
           onRefresh={refetch}
           isFetching={isFetching}
-          closedCount={stats.closed}
-          onBulkArchive={bulkArchiveClosed}
+          onSweepStaleSubSessions={() => void handleSweep()}
           isArchiving={isArchiving}
-          foregroundColor={colors.foreground}
-          foregroundMutedColor={colors.foregroundMuted}
-          borderColor={colors.border}
-          surfaceColor={colors.surface1}
-          accentColor={colors.accent}
+          horizontalPadding={gutter}
         />
 
-        <FilterTabs
-          activeTab={activeTab}
-          onChangeTab={setActiveTab}
-          stats={stats}
-          accentColor={colors.accent}
-          foregroundColor={colors.foreground}
-          foregroundMutedColor={colors.foregroundMuted}
-          borderColor={colors.border}
-        />
+        {error ? (
+          <View
+            style={[
+              styles.errorBanner,
+              { marginHorizontal: gutter, backgroundColor: palette.dangerTint },
+            ]}
+          >
+            <Text style={[styles.errorText, { color: palette.danger }]}>{error.message}</Text>
+          </View>
+        ) : null}
+
+        <View style={styles.mainPane}>
+          {isLoading ? (
+            <SkeletonGrid columns={columns} gutter={gutter} />
+          ) : displayRows.length === 0 ? (
+            <View style={styles.emptyBox}>
+              <Icon name="Search" size={24} color={palette.textFaint} />
+              <Text style={[styles.emptyTitle, { color: palette.text }]}>没有匹配的会话</Text>
+              <Text style={[styles.emptySub, { color: palette.textMuted }]}>
+                {searchQuery
+                  ? `未找到与 "${searchQuery}" 匹配的主线或子会话`
+                  : "当前筛选条件下暂无内容"}
+              </Text>
+              {searchQuery || activeTab !== "all" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setSearchQuery("");
+                    setActiveTab("all");
+                  }}
+                  style={[styles.resetBtn, { borderColor: palette.hairline }]}
+                >
+                  <Text style={[styles.resetBtnText, { color: palette.text }]}>重置筛选</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : (
+            <FlatList<DisplayRow>
+              key="unified-grid"
+              data={displayRows}
+              keyExtractor={(item) => item.key}
+              onScrollBeginDrag={handleSwipeClose}
+              contentContainerStyle={[
+                styles.listContent,
+                { paddingHorizontal: gutter, paddingBottom: 36 },
+              ]}
+              renderItem={renderRow}
+            />
+          )}
+        </View>
       </View>
 
-      {/* 2. Error Banner */}
-      {error ? (
-        <View style={[styles.errorBanner, { marginHorizontal: gutter }]}>
-          <Text style={styles.errorText}>{error.message}</Text>
+      {isWideSplit && drawerEntry ? (
+        <View style={[styles.drawerPane, { width: drawerWidth }]}>
+          <SessionDrawer
+            entry={drawerEntry}
+            ownHostId={host.id}
+            projectLabel={formatProjectName(
+              drawerEntry.session.projectId,
+              drawerEntry.session.projectName,
+            )}
+            onClose={() => setDrawerEntryId(null)}
+            onOpenFullSession={handleOpenSession}
+            onSendMessage={handleSendMessage}
+          />
         </View>
       ) : null}
 
-      {/* 3. Main Content List / Grid */}
-      {isLoading ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator color={colors.accent} size="large" />
-          <Text style={[styles.loadingText, { color: colors.foregroundMuted }]}>
-            加载会话中...
-          </Text>
-        </View>
-      ) : filteredSessions.length === 0 ? (
-        <View style={styles.centerBox}>
-          <Icon name="Search" size={30} color={colors.foregroundMuted} />
-          <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-            未找到匹配的会话
-          </Text>
-          <Text style={[styles.emptySub, { color: colors.foregroundMuted }]}>
-            {searchQuery
-              ? `没有包含 "${searchQuery}" 的结果`
-              : "当前分类下暂无会话"}
-          </Text>
-        </View>
-      ) : viewMode === "flat" ? (
-        <FlatList<UnifiedSession>
-          key="flat-list"
-          data={filteredSessions}
-          keyExtractor={(item) => `${item.serverId}:${item.id}`}
-          contentContainerStyle={[
-            styles.listContent,
-            { paddingHorizontal: gutter, paddingBottom: 30 },
-          ]}
-          renderItem={({ item }) => (
-            <SessionRow
-              session={item}
-              now={now}
-              onOpenSession={handleOpenSession}
-              onArchiveSession={archiveSession}
-              onRenameSession={renameSession}
-              showHostBadge={showHostBadge}
-              foregroundColor={colors.foreground}
-              foregroundMutedColor={colors.foregroundMuted}
-              borderColor={colors.border}
-              surfaceColor={colors.surface1}
-              accentColor={colors.accent}
+      {!isWideSplit && drawerEntry ? (
+        <Modal
+          open={Boolean(drawerEntry)}
+          onOpenChange={(open) => {
+            if (!open) setDrawerEntryId(null);
+          }}
+          title={drawerEntry.session.displayTitle}
+        >
+          <Modal.Content
+            scrollable={false}
+            style={styles.modalDrawerBody}
+            contentContainerStyle={styles.modalDrawerContent}
+          >
+            <SessionDrawer
+              entry={drawerEntry}
+              ownHostId={host.id}
+              projectLabel={formatProjectName(
+                drawerEntry.session.projectId,
+                drawerEntry.session.projectName,
+              )}
+              isModal
+              onClose={() => setDrawerEntryId(null)}
+              onOpenFullSession={(agentId, serverId) => {
+                setDrawerEntryId(null);
+                handleOpenSession(agentId, serverId);
+              }}
+              onSendMessage={handleSendMessage}
             />
-          )}
-        />
-      ) : viewMode === "grid" ? (
-        <FlatList<UnifiedSession>
-          key={listKey}
-          data={filteredSessions}
-          keyExtractor={(item) => `${item.serverId}:${item.id}`}
-          numColumns={numColumns}
-          columnWrapperStyle={numColumns > 1 ? styles.gridRow : undefined}
-          contentContainerStyle={[
-            styles.listContent,
-            { paddingHorizontal: gutter, paddingBottom: 30 },
-          ]}
-          renderItem={({ item }) => (
-            <View style={numColumns > 1 ? styles.gridItem : styles.fullWidthItem}>
-              <SessionCard
-                session={item}
-                now={now}
-                onOpenSession={handleOpenSession}
-                onArchiveSession={archiveSession}
-                onRenameSession={renameSession}
-                showHostBadge={showHostBadge}
-                foregroundColor={colors.foreground}
-                foregroundMutedColor={colors.foregroundMuted}
-                borderColor={colors.border}
-                surfaceColor={colors.surface1}
-                accentColor={colors.accent}
-              />
-            </View>
-          )}
-        />
-      ) : (
-        <FlatList<ProjectGroup>
-          key="grouped-list"
-          data={projectGroups}
-          keyExtractor={(item) => `${item.serverId ?? "all"}:${item.projectId}`}
-          contentContainerStyle={[
-            styles.listContent,
-            { paddingHorizontal: gutter, paddingBottom: 30 },
-          ]}
-          renderItem={({ item }) => (
-            <ProjectGroupCard
-              group={item}
-              now={now}
-              onOpenSession={handleOpenSession}
-              onArchiveSession={archiveSession}
-              onRenameSession={renameSession}
-              showHostBadge={showHostBadge}
-              foregroundColor={colors.foreground}
-              foregroundMutedColor={colors.foregroundMuted}
-              borderColor={colors.border}
-              surfaceColor={colors.surface1}
-              accentColor={colors.accent}
-            />
-          )}
-        />
-      )}
+          </Modal.Content>
+        </Modal>
+      ) : null}
+
+      <ChildrenModal
+        entry={childrenModalEntry}
+        now={now}
+        isArchiving={isArchiving}
+        onClose={() => setChildrenEntryId(null)}
+        onOpenSession={handleOpenSession}
+        onArchiveSessions={handleArchiveItems}
+      />
+
+      <ActionModal
+        entry={actionModalEntry}
+        currentProjectAlias={
+          actionModalEntry
+            ? (getProjectZhName(
+                actionModalEntry.session.projectId,
+                actionModalEntry.session.projectName,
+              ) ?? "")
+            : ""
+        }
+        isProjectPinned={
+          actionModalEntry
+            ? isProjectPinned(
+                projectBucketKey(actionModalEntry.session, isAllHosts),
+                actionModalEntry.session.projectName,
+              )
+            : false
+        }
+        isArchiving={isArchiving}
+        isRenaming={isRenaming}
+        onClose={() => setActionEntryId(null)}
+        onOpenSession={handleOpenSession}
+        onArchiveSession={(agentId, serverId) => handleArchiveItems([{ agentId, serverId }])}
+        onRenameWorkspace={handleRenameWorkspace}
+        onSetProjectAlias={(projectName, alias) => {
+          setProjectAlias(projectName, alias);
+          toast.show(alias.trim() ? "已更新项目中文名" : "已恢复自动识别项目名", {
+            variant: "success",
+          });
+        }}
+        onToggleProjectPin={() => {
+          if (!actionModalEntry) return;
+          handleTogglePin(
+            projectBucketKey(actionModalEntry.session, isAllHosts),
+            actionModalEntry.session.projectName,
+          );
+        }}
+      />
     </View>
+  );
+}
+
+export function SessionHubView(props: PluginSurfaceProps) {
+  return (
+    <ThemePaletteProvider theme={props.theme}>
+      <SessionHubContent {...props} />
+    </ThemePaletteProvider>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    flexDirection: "row",
   },
-  header: {
-    gap: 10,
-    paddingBottom: 8,
+  leftPane: {
+    flex: 1,
+    minWidth: 0,
   },
-  listContent: {
-    paddingTop: 4,
+  drawerPane: {
+    flexShrink: 0,
   },
-  gridRow: {
-    gap: 10,
-    marginBottom: 10,
-  },
-  gridItem: {
+  modalDrawerBody: {
     flex: 1,
   },
-  fullWidthItem: {
-    marginBottom: 8,
+  modalDrawerContent: {
+    flex: 1,
+    padding: 0,
+    gap: 0,
   },
-  centerBox: {
+  mainPane: {
+    flex: 1,
+  },
+  listContent: {
+    paddingTop: 18,
+    maxWidth: MAX_CONTENT_WIDTH,
+    width: "100%",
+    alignSelf: "center",
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: 22,
+    paddingBottom: 9,
+  },
+  sectionLeft: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 7,
+  },
+  sectionTitle: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    fontWeight: "600",
+    letterSpacing: -0.1,
+  },
+  sectionCount: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontVariant: ["tabular-nums"],
+  },
+  sectionRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  sectionChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  miniDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+  },
+  sectionChipText: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontVariant: ["tabular-nums"],
+  },
+  pinBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  pinText: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: "500",
+  },
+  gridRow: {
+    flexDirection: "row",
+    gap: GRID_GAP,
+    marginBottom: GRID_GAP,
+  },
+  gridSpacer: {
+    flex: 1,
+  },
+  errorBanner: {
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 6,
+  },
+  errorText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  emptyBox: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 10,
-    padding: 20,
-  },
-  loadingText: {
-    fontSize: 13,
+    gap: 8,
+    padding: 24,
   },
   emptyTitle: {
-    fontSize: 15,
-    fontWeight: "600",
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "500",
   },
   emptySub: {
-    fontSize: 13,
+    fontSize: 12.5,
+    lineHeight: 18,
   },
-  errorBanner: {
-    padding: 10,
-    borderRadius: 8,
-    backgroundColor: "rgba(239, 68, 68, 0.15)",
-    marginBottom: 8,
+  resetBtn: {
+    marginTop: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+    borderWidth: 1,
   },
-  errorText: {
-    color: "#EF4444",
+  resetBtnText: {
     fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "500",
+  },
+  skeletonWrap: {
+    paddingTop: 18,
+    maxWidth: MAX_CONTENT_WIDTH,
+    width: "100%",
+    alignSelf: "center",
+    gap: GRID_GAP,
+  },
+  skeletonCard: {
+    flex: 1,
+    height: 82,
+    borderRadius: 6,
+    borderWidth: 1,
+    padding: 14,
+    justifyContent: "space-between",
+  },
+  skeletonLineShort: {
+    width: "36%",
+    height: 9,
+    borderRadius: 4,
+  },
+  skeletonLineLong: {
+    width: "82%",
+    height: 13,
+    borderRadius: 4,
+  },
+  skeletonLineMid: {
+    width: "48%",
+    height: 9,
+    borderRadius: 4,
   },
 });

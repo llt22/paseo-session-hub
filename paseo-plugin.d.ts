@@ -446,7 +446,17 @@ declare module "@getpaseo/plugin/client" {
 }
 
 declare module "@getpaseo/plugin/client/react-native" {
-  import type { ComponentType, FunctionComponent, ReactNode } from "react";
+  import type { ComponentType, ForwardRefExoticComponent, FunctionComponent, ReactElement, ReactNode, Ref, RefAttributes } from "react";
+  import type {
+    FlatList as NativeFlatList,
+    FlatListProps,
+    ScrollView as NativeScrollView,
+    ScrollViewProps,
+    StyleProp,
+    TextInput as NativeTextInput,
+    TextInputProps,
+    ViewStyle,
+  } from "react-native";
   import type { PluginIconProps } from "@getpaseo/plugin/client";
 
   export interface ModalProps {
@@ -459,6 +469,9 @@ declare module "@getpaseo/plugin/client/react-native" {
 
   export interface ModalContentProps {
     children: ReactNode;
+    style?: StyleProp<ViewStyle>;
+    contentContainerStyle?: StyleProp<ViewStyle>;
+    scrollable?: boolean;
   }
 
   export interface ModalComponent extends FunctionComponent<ModalProps> {
@@ -479,6 +492,10 @@ declare module "@getpaseo/plugin/client/react-native" {
   export const Modal: ModalComponent;
   export function useToast(): ToastApi;
   export function useRevealedText(text: string, phase: "streaming" | "complete"): string;
+  export const ScrollView: ForwardRefExoticComponent<ScrollViewProps & RefAttributes<NativeScrollView>>;
+  export function FlatList<Item>(props: FlatListProps<Item> & { ref?: Ref<NativeFlatList<Item>> }): ReactElement;
+  export function copyText(text: string): Promise<void>;
+  export const TextInput: ForwardRefExoticComponent<TextInputProps & RefAttributes<NativeTextInput>>;
 
   export type { PluginIconProps };
 }

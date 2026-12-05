@@ -1,6 +1,7 @@
-export function formatRelativeTime(timestamp: number, now: number = Date.now()): string {
+export function formatRelativeTime(timestamp: number, now?: number): string {
   if (!timestamp || Number.isNaN(timestamp)) return "";
-  const diffMs = now - timestamp;
+  const current = now ?? Date.now();
+  const diffMs = current - timestamp;
   const seconds = Math.max(0, Math.floor(diffMs / 1000));
 
   if (seconds < 30) return "刚刚";

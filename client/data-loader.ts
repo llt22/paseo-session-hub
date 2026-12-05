@@ -1,38 +1,49 @@
 import type {
+  AttentionKind,
   FilterTab,
   HubStats,
-  ProjectGroup,
+  MainlineEntry,
+  ProjectBucket,
   SessionDiff,
   SessionStatus,
+  SortMode,
   UnifiedSession,
 } from "../shared/types";
-import type { HostInfo } from "./hosts";
-import { resolveHostApi } from "./hosts";
 import type { PaseoApiLike } from "./observation";
 
 const PAGE_LIMIT = 200;
 const MAX_PAGES = 10;
 const PARENT_AGENT_ID_LABEL = "paseo.parent-agent-id";
+const MAIN_LABEL = "paseo.main";
+const OPEN_TAB_PREFIX = "paseo.open-agent-tab.";
+const MAX_PARENT_DEPTH = 12;
 
-/**
- * Status weight for smart triage sorting:
- * 1. Running (🟢) is always top priority
- * 2. Attention (🟠) comes second
- * 3. Idle (⚪) active comes third
- * 4. Closed (💤) historical sessions always sink to the bottom tier
- */
 export const STATUS_WEIGHT: Record<SessionStatus, number> = {
-  running: 400,
-  attention: 300,
+  attention: 400,
+  running: 300,
   idle: 200,
   closed: 100,
 };
 
-export function compareSessions(a: UnifiedSession, b: UnifiedSession): number {
-  const weightDiff = STATUS_WEIGHT[b.status] - STATUS_WEIGHT[a.status];
-  if (weightDiff !== 0) return weightDiff;
-  return b.updatedAt - a.updatedAt;
-}
+export type DisplayRow =
+  | {
+      readonly type: "section";
+      readonly key: string;
+      readonly projectBucketId?: string;
+      readonly projectName?: string;
+      readonly title: string;
+      readonly count: number;
+      readonly runningCount: number;
+      readonly attentionCount: number;
+      readonly isPinned?: boolean;
+      readonly isSingleBucket?: boolean;
+    }
+  | {
+      readonly type: "grid";
+      readonly key: string;
+      readonly items: readonly MainlineEntry[];
+      readonly showProjectOnCard: boolean;
+    };
 
 interface RawAgentSnapshot {
   id: string;
@@ -46,6 +57,7 @@ interface RawAgentSnapshot {
   attentionReason?: string | null;
   attentionTimestamp?: string | null;
   pendingPermissions?: readonly unknown[];
+  parentAgentId?: string | null;
   labels?: Record<string, string>;
   updatedAt?: string;
   createdAt?: string;
@@ -70,6 +82,14 @@ interface RawWorkspaceSummary {
   diffStat?: { additions?: number; deletions?: number } | null;
 }
 
+function computeAttentionKind(agent: RawAgentSnapshot): AttentionKind {
+  const permissions = agent.pendingPermissions ?? [];
+  if (permissions.length > 0) return "permission";
+  if (agent.status === "error" || agent.attentionReason === "error") return "error";
+  if (agent.requiresAttention) return "finished";
+  return null;
+}
+
 function computeSessionStatus(agent: RawAgentSnapshot): SessionStatus {
   if (agent.status === "closed") return "closed";
   const permissions = agent.pendingPermissions ?? [];
@@ -88,10 +108,14 @@ function computeStateText(agent: RawAgentSnapshot): string {
     return permissions.length === 1 ? "等待授权" : `${permissions.length} 项授权`;
   }
   if (agent.status === "error") return "执行错误";
-  if (agent.requiresAttention) return agent.attentionReason?.trim() || "需要介入";
-  if (agent.status === "initializing") return "正在初始化";
-  if (agent.status === "running") return "正在运行";
-  if (agent.status === "closed") return "已结束";
+  if (agent.requiresAttention) {
+    const reason = agent.attentionReason?.trim();
+    if (!reason || reason === "finished") return "待查看";
+    return reason;
+  }
+  if (agent.status === "initializing") return "初始化";
+  if (agent.status === "running") return "运行中";
+  if (agent.status === "closed") return "已休眠";
   return "空闲";
 }
 
@@ -118,6 +142,11 @@ function extractProjectName(entry: RawAgentEntry, workspace?: RawWorkspaceSummar
   return "default";
 }
 
+function stripMainSuffix(title: string): string {
+  const stripped = title.replace(/\s*[·•]\s*主\s*$/, "").trim();
+  return stripped.length > 0 ? stripped : title;
+}
+
 export function normalizeSession(
   entry: RawAgentEntry,
   workspacesMap: ReadonlyMap<string, RawWorkspaceSummary>,
@@ -127,10 +156,21 @@ export function normalizeSession(
   const { agent, project } = entry;
   const workspace = agent.workspaceId ? workspacesMap.get(agent.workspaceId) : undefined;
   const status = computeSessionStatus(agent);
+  const attentionKind = computeAttentionKind(agent);
   const stateText = computeStateText(agent);
 
   const rawTitle = agent.title?.trim();
   const title = rawTitle && rawTitle.length > 0 ? rawTitle : `会话 ${agent.id.slice(0, 7)}`;
+
+  const labels = agent.labels ?? {};
+  const isMain =
+    labels[MAIN_LABEL] === "1" ||
+    labels[MAIN_LABEL] === "true" ||
+    /(?:^|\s|[·•])主$/.test(title);
+  const displayTitle = isMain ? stripMainSuffix(title) : title;
+  const isOpenTab = Object.keys(labels).some(
+    (key) => key.startsWith(OPEN_TAB_PREFIX) && labels[key] === "true",
+  );
 
   const projectName = extractProjectName(entry, workspace);
   const projectId = project?.projectId || workspace?.projectId || projectName;
@@ -140,19 +180,23 @@ export function normalizeSession(
     deletions: agent.diffStat?.deletions ?? workspace?.diffStat?.deletions ?? 0,
   };
 
-  const labels = agent.labels ?? {};
-  const parentAgentId = labels[PARENT_AGENT_ID_LABEL] || null;
+  const parentAgentId = agent.parentAgentId || labels[PARENT_AGENT_ID_LABEL] || null;
 
   return {
     id: agent.id,
     serverId,
     serverLabel,
     title,
+    displayTitle,
+    isMain,
+    isOpenTab,
     workspaceId: agent.workspaceId ?? "",
     workspaceName: project?.workspaceName?.trim() || workspace?.name || projectName,
     projectId,
     projectName,
     status,
+    attentionKind,
+    pendingPermissionsCount: (agent.pendingPermissions ?? []).length,
     stateText,
     provider: agent.provider ?? "unknown",
     model: agent.model ?? null,
@@ -165,190 +209,520 @@ export function normalizeSession(
   };
 }
 
+export interface FetchHostOptions {
+  readonly onProgress?: (sessions: readonly UnifiedSession[]) => void;
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+}
+
 export async function fetchSingleHostSessions(
   api: PaseoApiLike,
   serverId: string,
   serverLabel: string,
+  options: FetchHostOptions = {},
 ): Promise<readonly UnifiedSession[]> {
-  const [agentsRes, workspacesRes] = await Promise.all([
-    (async () => {
-      const all: RawAgentEntry[] = [];
-      let cursor: string | undefined;
-      for (let page = 0; page < MAX_PAGES; page += 1) {
-        const res = await api.agents.list({
-          sort: [{ key: "updated_at", direction: "desc" }],
-          page: { limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) },
-        });
-        const entries = (res.entries ?? []) as unknown as RawAgentEntry[];
-        all.push(...entries);
-        cursor = res.pageInfo?.hasMore ? (res.pageInfo.nextCursor ?? undefined) : undefined;
-        if (!cursor) break;
-      }
-      return all;
-    })(),
-    (async () => {
-      const res = await api.workspaces.list();
-      return (res.entries ?? []) as unknown as RawWorkspaceSummary[];
-    })(),
+  const { onProgress, signal, timeoutMs } = options;
+  const requestOptions = {
+    ...(signal ? { signal } : {}),
+    ...(timeoutMs ? { timeout: timeoutMs } : {}),
+  };
+
+  const fetchPage = (cursor?: string) =>
+    api.agents.list({
+      ...requestOptions,
+      sort: [{ key: "updated_at", direction: "desc" }],
+      page: { limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) },
+    });
+
+  const [firstPage, workspacesRes] = await Promise.all([
+    fetchPage(),
+    api.workspaces.list(requestOptions),
   ]);
 
   const workspacesMap = new Map<string, RawWorkspaceSummary>();
-  for (const ws of workspacesRes) {
+  for (const ws of (workspacesRes.entries ?? []) as unknown as RawWorkspaceSummary[]) {
     workspacesMap.set(ws.id, ws);
   }
 
-  return agentsRes.map((entry) => normalizeSession(entry, workspacesMap, serverId, serverLabel));
+  const sessions: UnifiedSession[] = [];
+  let res = firstPage;
+  for (let page = 0; ; page += 1) {
+    for (const entry of (res.entries ?? []) as unknown as RawAgentEntry[]) {
+      sessions.push(normalizeSession(entry, workspacesMap, serverId, serverLabel));
+    }
+    const cursor = res.pageInfo?.hasMore ? (res.pageInfo.nextCursor ?? undefined) : undefined;
+    if (!cursor || page + 1 >= MAX_PAGES) break;
+    onProgress?.(sessions);
+    res = await fetchPage(cursor);
+  }
+
+  return sessions;
 }
 
-export async function fetchAllHostsSessions(
-  hosts: readonly HostInfo[],
-  ownHost: { id: string; api: PaseoApiLike },
-): Promise<readonly UnifiedSession[]> {
-  const tasks = hosts.map(async (host) => {
-    if (!host.isOnline && host.serverId !== ownHost.id) return [];
-    const api = resolveHostApi(host.serverId, ownHost as any) as unknown as PaseoApiLike | null;
-    if (!api) return [];
-    try {
-      return await fetchSingleHostSessions(api, host.serverId, host.label);
-    } catch (err) {
-      console.warn(`Session Hub: fetch failed for host [${host.label}]`, err);
-      return [];
+function sessionKey(serverId: string, id: string): string {
+  return `${serverId}:${id}`;
+}
+
+function compareChildren(a: UnifiedSession, b: UnifiedSession): number {
+  const aUrgent = a.attentionKind === "permission" || a.attentionKind === "error" ? 1 : 0;
+  const bUrgent = b.attentionKind === "permission" || b.attentionKind === "error" ? 1 : 0;
+  if (aUrgent !== bUrgent) return bUrgent - aUrgent;
+
+  const aRun = a.status === "running" ? 1 : 0;
+  const bRun = b.status === "running" ? 1 : 0;
+  if (aRun !== bRun) return bRun - aRun;
+
+  return b.updatedAt - a.updatedAt;
+}
+
+function compareEntries(a: MainlineEntry, b: MainlineEntry): number {
+  const aUrgent = a.effectiveStatus === "attention" ? 1 : 0;
+  const bUrgent = b.effectiveStatus === "attention" ? 1 : 0;
+  if (aUrgent !== bUrgent) return bUrgent - aUrgent;
+
+  const aRun = a.effectiveStatus === "running" ? 1 : 0;
+  const bRun = b.effectiveStatus === "running" ? 1 : 0;
+  if (aRun !== bRun) return bRun - aRun;
+
+  if (a.session.isMain !== b.session.isMain) {
+    return a.session.isMain ? -1 : 1;
+  }
+
+  return b.latestActivityAt - a.latestActivityAt;
+}
+
+/**
+ * Collapses derived child sessions under their nearest main-session (or active root) ancestor.
+ * - Sessions marked `isMain` ALWAYS stay roots (even if they carry `parentAgentId` from handoff/fork).
+ * - Non-main sessions whose parent is missing/archived remain independent roots so they are never lost.
+ * - Child `finished` attention does NOT bubble up as `attention`; only `permission` / `error` bubble.
+ */
+export function buildMainlines(sessions: readonly UnifiedSession[]): readonly MainlineEntry[] {
+  const byKey = new Map<string, UnifiedSession>();
+  for (const s of sessions) {
+    byKey.set(sessionKey(s.serverId, s.id), s);
+  }
+
+  const resolveRootKey = (session: UnifiedSession): string => {
+    const selfKey = sessionKey(session.serverId, session.id);
+    if (session.isMain || !session.parentAgentId) return selfKey;
+
+    const visited = new Set<string>([selfKey]);
+    let current: UnifiedSession = session;
+
+    for (let depth = 0; depth < MAX_PARENT_DEPTH; depth += 1) {
+      if (!current.parentAgentId) break;
+      const parentKey = sessionKey(current.serverId, current.parentAgentId);
+      if (visited.has(parentKey)) break;
+      const parent = byKey.get(parentKey);
+      if (!parent) break;
+
+      visited.add(parentKey);
+      if (parent.isMain) return parentKey;
+      current = parent;
     }
-  });
 
-  const results = await Promise.allSettled(tasks);
-  const allSessions: UnifiedSession[] = [];
+    return sessionKey(current.serverId, current.id);
+  };
 
-  for (const r of results) {
-    if (r.status === "fulfilled") {
-      allSessions.push(...r.value);
+  const childrenByRoot = new Map<string, UnifiedSession[]>();
+  const roots: UnifiedSession[] = [];
+
+  for (const s of sessions) {
+    const selfKey = sessionKey(s.serverId, s.id);
+    const rootKey = resolveRootKey(s);
+    if (rootKey === selfKey) {
+      roots.push(s);
+    } else {
+      const list = childrenByRoot.get(rootKey) ?? [];
+      list.push(s);
+      childrenByRoot.set(rootKey, list);
     }
   }
 
-  // Smart triage sorting across all hosts
-  return allSessions.sort(compareSessions);
+  const entries: MainlineEntry[] = roots.map((root) => {
+    const rootKey = sessionKey(root.serverId, root.id);
+    const children = (childrenByRoot.get(rootKey) ?? []).sort(compareChildren);
+
+    let childRunningCount = 0;
+    let childAttentionCount = 0;
+    let childUrgentTarget: UnifiedSession | null = null;
+    let latestActivityAt = root.updatedAt;
+
+    for (const child of children) {
+      if (child.updatedAt > latestActivityAt) {
+        latestActivityAt = child.updatedAt;
+      }
+      if (child.status === "running") {
+        childRunningCount += 1;
+      }
+      if (child.attentionKind === "permission" || child.attentionKind === "error") {
+        childAttentionCount += 1;
+        if (!childUrgentTarget) childUrgentTarget = child;
+      }
+    }
+
+    // Mainline's own attentionKind only stays attention if permission/error OR explicit non-child finished
+    const rootIsUrgent = root.attentionKind === "permission" || root.attentionKind === "error";
+    const rootNeedsAttention = root.status === "attention";
+
+    let effectiveStatus: SessionStatus = root.status;
+    let effectiveAttentionKind: AttentionKind = root.attentionKind;
+    let attentionTarget: UnifiedSession | null = null;
+
+    if (rootIsUrgent) {
+      effectiveStatus = "attention";
+      effectiveAttentionKind = root.attentionKind;
+      attentionTarget = root;
+    } else if (childUrgentTarget) {
+      effectiveStatus = "attention";
+      effectiveAttentionKind = childUrgentTarget.attentionKind;
+      attentionTarget = childUrgentTarget;
+    } else if (rootNeedsAttention) {
+      effectiveStatus = "attention";
+      effectiveAttentionKind = root.attentionKind;
+      attentionTarget = root;
+    } else if (root.status === "running" || childRunningCount > 0) {
+      effectiveStatus = "running";
+      effectiveAttentionKind = null;
+    }
+
+    return {
+      id: rootKey,
+      session: root,
+      children,
+      matchedChildren: [],
+      effectiveStatus,
+      effectiveAttentionKind,
+      childRunningCount,
+      childAttentionCount,
+      attentionTarget,
+      latestActivityAt,
+    };
+  });
+
+  return entries.sort(compareEntries);
 }
 
-export function computeHubStats(sessions: readonly UnifiedSession[]): HubStats {
+/**
+ * Unfolded entries for "全部会话" mode when user turns off `仅主线`.
+ */
+export function buildFlatEntries(sessions: readonly UnifiedSession[]): readonly MainlineEntry[] {
+  return sessions
+    .map((session): MainlineEntry => {
+      // Even in flat view, don't let child "finished" hijack attention status
+      const isChild = !session.isMain && Boolean(session.parentAgentId);
+      const suppressedFinished = isChild && session.attentionKind === "finished";
+      const effectiveStatus: SessionStatus = suppressedFinished ? "idle" : session.status;
+      const effectiveAttentionKind: AttentionKind = suppressedFinished ? null : session.attentionKind;
+      return {
+        id: sessionKey(session.serverId, session.id),
+        session,
+        children: [],
+        matchedChildren: [],
+        effectiveStatus,
+        effectiveAttentionKind,
+        childRunningCount: 0,
+        childAttentionCount: 0,
+        attentionTarget: effectiveStatus === "attention" ? session : null,
+        latestActivityAt: session.updatedAt,
+      };
+    })
+    .sort(compareEntries);
+}
+
+export function getStaleSubSessions(sessions: readonly UnifiedSession[]): readonly UnifiedSession[] {
+  return sessions.filter(
+    (s) =>
+      !s.isMain &&
+      Boolean(s.parentAgentId) &&
+      !s.isPinned &&
+      s.status === "closed" &&
+      s.pendingPermissionsCount === 0,
+  );
+}
+
+export function computeHubStats(
+  entries: readonly MainlineEntry[],
+  allSessions: readonly UnifiedSession[],
+): HubStats {
+  let mainCount = 0;
   let running = 0;
   let attention = 0;
-  let idle = 0;
-  let closed = 0;
 
-  for (const s of sessions) {
-    if (s.status === "running") running += 1;
-    else if (s.status === "attention") attention += 1;
-    else if (s.status === "idle") idle += 1;
-    else if (s.status === "closed") closed += 1;
+  for (const e of entries) {
+    if (e.session.isMain) mainCount += 1;
+    if (e.effectiveStatus === "running") running += 1;
+    if (e.effectiveStatus === "attention") attention += 1;
   }
 
   return {
-    total: sessions.length,
+    total: entries.length,
+    mainCount,
     running,
     attention,
-    idle,
-    closed,
+    staleSubCount: getStaleSubSessions(allSessions).length,
   };
 }
 
-export function filterSessions(
-  sessions: readonly UnifiedSession[],
-  query: string,
-  tab: FilterTab,
-  selectedHostId?: string,
-): readonly UnifiedSession[] {
-  const normalizedQuery = query.trim().toLowerCase();
-
-  return sessions.filter((s) => {
-    // 0. Host filter (if specified)
-    if (selectedHostId && selectedHostId !== "all" && s.serverId !== selectedHostId) {
-      return false;
-    }
-
-    // 1. Tab filter
-    if (tab !== "all" && s.status !== tab) {
-      return false;
-    }
-
-    // 2. Query filter
-    if (normalizedQuery.length === 0) {
-      return true;
-    }
-
-    const matchesSearch =
-      s.title.toLowerCase().includes(normalizedQuery) ||
-      s.projectName.toLowerCase().includes(normalizedQuery) ||
-      s.workspaceName.toLowerCase().includes(normalizedQuery) ||
-      s.serverLabel.toLowerCase().includes(normalizedQuery) ||
-      s.id.toLowerCase().includes(normalizedQuery) ||
-      (s.model && s.model.toLowerCase().includes(normalizedQuery)) ||
-      s.provider.toLowerCase().includes(normalizedQuery) ||
-      s.stateText.toLowerCase().includes(normalizedQuery);
-
-    return matchesSearch;
-  });
+function sessionMatchesQuery(s: UnifiedSession, q: string): boolean {
+  return (
+    s.title.toLowerCase().includes(q) ||
+    s.projectName.toLowerCase().includes(q) ||
+    s.workspaceName.toLowerCase().includes(q) ||
+    s.serverLabel.toLowerCase().includes(q) ||
+    s.id.toLowerCase().includes(q) ||
+    (s.model !== null && s.model.toLowerCase().includes(q)) ||
+    s.provider.toLowerCase().includes(q) ||
+    s.stateText.toLowerCase().includes(q)
+  );
 }
 
-export function groupSessionsByProject(
-  sessions: readonly UnifiedSession[],
+export function filterEntries(
+  entries: readonly MainlineEntry[],
+  query: string,
+  tab: FilterTab,
+): readonly MainlineEntry[] {
+  const normalizedQuery = query.trim().toLowerCase();
+  const result: MainlineEntry[] = [];
+
+  for (const entry of entries) {
+    if (tab !== "all" && entry.effectiveStatus !== tab) {
+      continue;
+    }
+
+    if (normalizedQuery.length === 0) {
+      result.push(entry);
+      continue;
+    }
+
+    const rootMatches = sessionMatchesQuery(entry.session, normalizedQuery);
+    const matchedChildren = entry.children.filter((c) => sessionMatchesQuery(c, normalizedQuery));
+
+    if (rootMatches || matchedChildren.length > 0) {
+      result.push({
+        ...entry,
+        matchedChildren,
+      });
+    }
+  }
+
+  return result;
+}
+
+export function projectBucketKey(
+  session: UnifiedSession,
+  showHostInGroupName: boolean,
+): string {
+  const rawProject = (session.projectName || "其他项目").trim();
+  return showHostInGroupName ? `${session.serverId}:${rawProject}` : rawProject;
+}
+
+export function isBucketPinned(
+  bucket: Pick<ProjectBucket, "projectId" | "projectName">,
+  pinnedSet: ReadonlySet<string>,
+): boolean {
+  return pinnedSet.has(bucket.projectId) || pinnedSet.has(bucket.projectName);
+}
+
+export function buildProjectBuckets(
+  entries: readonly MainlineEntry[],
   showHostInGroupName: boolean = false,
-): readonly ProjectGroup[] {
-  const groupsMap = new Map<
+  pinnedProjects: readonly string[] = [],
+): readonly ProjectBucket[] {
+  const pinnedSet = new Set(pinnedProjects);
+  const map = new Map<
     string,
     {
       projectId: string;
       projectName: string;
-      serverId?: string;
-      serverLabel?: string;
-      sessions: UnifiedSession[];
+      serverId: string;
+      serverLabel: string;
+      entries: MainlineEntry[];
       runningCount: number;
       attentionCount: number;
       lastUpdatedAt: number;
     }
   >();
 
-  for (const s of sessions) {
-    const rawProject = (s.projectName || "其他项目").trim();
-    // In multi-host environment, if project names collide across machines, qualify by host
-    const groupKey = showHostInGroupName ? `${rawProject} (${s.serverLabel})` : rawProject;
+  for (const entry of entries) {
+    const rawProject = (entry.session.projectName || "其他项目").trim();
+    const key = projectBucketKey(entry.session, showHostInGroupName);
 
-    let group = groupsMap.get(groupKey);
-    if (!group) {
-      group = {
-        projectId: groupKey,
+    let bucket = map.get(key);
+    if (!bucket) {
+      bucket = {
+        projectId: key,
         projectName: rawProject,
-        serverId: s.serverId,
-        serverLabel: s.serverLabel,
-        sessions: [],
+        serverId: entry.session.serverId,
+        serverLabel: entry.session.serverLabel,
+        entries: [],
         runningCount: 0,
         attentionCount: 0,
-        lastUpdatedAt: s.updatedAt,
+        lastUpdatedAt: entry.latestActivityAt,
       };
-      groupsMap.set(groupKey, group);
+      map.set(key, bucket);
     }
-    group.sessions.push(s);
-    if (s.status === "running") group.runningCount += 1;
-    if (s.status === "attention") group.attentionCount += 1;
-    if (s.updatedAt > group.lastUpdatedAt) {
-      group.lastUpdatedAt = s.updatedAt;
+
+    bucket.entries.push(entry);
+    if (entry.effectiveStatus === "running") bucket.runningCount += 1;
+    if (entry.effectiveStatus === "attention") bucket.attentionCount += 1;
+    if (entry.latestActivityAt > bucket.lastUpdatedAt) {
+      bucket.lastUpdatedAt = entry.latestActivityAt;
     }
   }
 
-  // Sort sessions inside each project by smart triage order
-  for (const group of groupsMap.values()) {
-    group.sessions.sort(compareSessions);
+  for (const bucket of map.values()) {
+    bucket.entries.sort(compareEntries);
   }
 
-  // Sort projects:
-  // 1. Projects with Running sessions first
-  // 2. Projects with Attention sessions second
-  // 3. Then by most recent session updatedAt
-  const sortedProjects = Array.from(groupsMap.values()).sort((a, b) => {
-    const aWeight = a.runningCount * 1000 + a.attentionCount * 500;
-    const bWeight = b.runningCount * 1000 + b.attentionCount * 500;
+  return Array.from(map.values()).sort((a, b) => {
+    const aPinned = isBucketPinned(a, pinnedSet) ? 1 : 0;
+    const bPinned = isBucketPinned(b, pinnedSet) ? 1 : 0;
+    if (aPinned !== bPinned) return bPinned - aPinned;
+
+    const aWeight = a.attentionCount * 1000 + a.runningCount * 500;
+    const bWeight = b.attentionCount * 1000 + b.runningCount * 500;
     if (aWeight !== bWeight) return bWeight - aWeight;
     return b.lastUpdatedAt - a.lastUpdatedAt;
   });
+}
 
-  return sortedProjects;
+function chunkIntoGridRows(
+  entries: readonly MainlineEntry[],
+  columns: number,
+  prefix: string,
+  showProjectOnCard: boolean,
+): DisplayRow[] {
+  const cols = Math.max(1, columns);
+  const rows: DisplayRow[] = [];
+  for (let i = 0; i < entries.length; i += cols) {
+    const slice = entries.slice(i, i + cols);
+    rows.push({
+      type: "grid",
+      key: `${prefix}:r:${slice[0]?.id ?? i}`,
+      items: slice,
+      showProjectOnCard,
+    });
+  }
+  return rows;
+}
+
+/**
+ * Produces a flat virtualizable list of section headers and multi-column grid rows.
+ * Urgent attention entries are surfaced in their own top section using the exact same
+ * card grid (and excluded from lower sections so nothing duplicates).
+ * Single-entry projects are merged into a compact grid so wide screens stay balanced.
+ */
+export function buildDisplayRows(
+  buckets: readonly ProjectBucket[],
+  filteredEntries: readonly MainlineEntry[],
+  sortMode: SortMode,
+  columns: number,
+  promoteAttentionSection: boolean = false,
+  pinnedProjects: readonly string[] = [],
+): readonly DisplayRow[] {
+  if (sortMode === "activity") {
+    const sorted = [...filteredEntries].sort((a, b) => b.latestActivityAt - a.latestActivityAt);
+    return chunkIntoGridRows(sorted, columns, "activity", true);
+  }
+
+  const pinnedSet = new Set(pinnedProjects);
+  const rows: DisplayRow[] = [];
+  const promotedIds = new Set<string>();
+
+  if (promoteAttentionSection) {
+    const attentionEntries = filteredEntries.filter((e) => e.effectiveStatus === "attention");
+    if (attentionEntries.length > 0) {
+      for (const e of attentionEntries) promotedIds.add(e.id);
+      rows.push({
+        type: "section",
+        key: "sec:__attention__",
+        title: "需处理",
+        count: attentionEntries.length,
+        runningCount: 0,
+        attentionCount: attentionEntries.length,
+      });
+      rows.push(...chunkIntoGridRows(attentionEntries, columns, "sec:__attention__", true));
+    }
+  }
+
+  const pinnedBuckets: ProjectBucket[] = [];
+  const multiBuckets: ProjectBucket[] = [];
+  const singleEntries: MainlineEntry[] = [];
+
+  for (const bucket of buckets) {
+    const remaining =
+      promotedIds.size > 0
+        ? bucket.entries.filter((e) => !promotedIds.has(e.id))
+        : bucket.entries;
+    if (remaining.length === 0) continue;
+
+    const pinned = isBucketPinned(bucket, pinnedSet);
+    const updatedBucket: ProjectBucket = {
+      ...bucket,
+      entries: remaining,
+      runningCount: remaining.filter((e) => e.effectiveStatus === "running").length,
+      attentionCount: remaining.filter((e) => e.effectiveStatus === "attention").length,
+    };
+
+    if (pinned) {
+      pinnedBuckets.push(updatedBucket);
+    } else if (remaining.length === 1) {
+      singleEntries.push(remaining[0]);
+    } else {
+      multiBuckets.push(updatedBucket);
+    }
+  }
+
+  for (const bucket of pinnedBuckets) {
+    rows.push({
+      type: "section",
+      key: `sec:${bucket.projectId}`,
+      projectBucketId: bucket.projectId,
+      projectName: bucket.projectName,
+      title: bucket.projectName,
+      count: bucket.entries.length,
+      runningCount: bucket.runningCount,
+      attentionCount: bucket.attentionCount,
+      isPinned: true,
+    });
+    rows.push(...chunkIntoGridRows(bucket.entries, columns, `sec:${bucket.projectId}`, false));
+  }
+
+  for (const bucket of multiBuckets) {
+    rows.push({
+      type: "section",
+      key: `sec:${bucket.projectId}`,
+      projectBucketId: bucket.projectId,
+      projectName: bucket.projectName,
+      title: bucket.projectName,
+      count: bucket.entries.length,
+      runningCount: bucket.runningCount,
+      attentionCount: bucket.attentionCount,
+      isPinned: false,
+    });
+    rows.push(...chunkIntoGridRows(bucket.entries, columns, `sec:${bucket.projectId}`, false));
+  }
+
+  if (singleEntries.length > 0) {
+    let runningCount = 0;
+    let attentionCount = 0;
+    for (const entry of singleEntries) {
+      if (entry.effectiveStatus === "running") runningCount += 1;
+      if (entry.effectiveStatus === "attention") attentionCount += 1;
+    }
+    rows.push({
+      type: "section",
+      key: "sec:__single_projects__",
+      title: "单主线项目",
+      count: singleEntries.length,
+      runningCount,
+      attentionCount,
+      isSingleBucket: true,
+    });
+    rows.push(...chunkIntoGridRows(singleEntries, columns, "sec:__single_projects__", true));
+  }
+
+  return rows;
 }

@@ -6,8 +6,8 @@ export default function contribute(client: PluginClientContext) {
     return <SessionHubView {...props} />;
   }
 
+  // 1. 全局会话中心主面板与侧边栏
   const removeSurface = client.addSurface("session-hub", HubSurface);
-
   const removeSidebarItem = client.addSidebarItem({
     id: "session-hub",
     title: "会话中心",
@@ -15,6 +15,7 @@ export default function contribute(client: PluginClientContext) {
     surface: "session-hub",
   });
 
+  // 2. 全局/会话 Command Center 快捷指令 (Cmd + K)
   const removeCommandItem = client.addCommandCenterItem({
     id: "open-session-hub",
     title: "打开会话中心",

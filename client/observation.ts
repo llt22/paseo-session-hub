@@ -63,6 +63,21 @@ export function createDebouncedInvalidator(
   };
 }
 
+/**
+ * The first snapshot just mirrors what the hub query already fetched on open;
+ * later snapshots (e.g. after a reconnect) still trigger a refresh.
+ */
+function skipFirst(fn: () => void): () => void {
+  let seen = false;
+  return () => {
+    if (!seen) {
+      seen = true;
+      return;
+    }
+    fn();
+  };
+}
+
 interface ActiveSubscription {
   readonly serverId: string;
   readonly kind: "agent" | "workspace";
@@ -73,7 +88,7 @@ interface ActiveSubscription {
 export function observeMultiHostInvalidation(
   hosts: readonly HostInfo[],
   ownHost: { id: string; api: PaseoApiLike },
-  invalidate: () => void,
+  invalidate: (serverId: string) => void,
 ): () => void {
   const subscriptions = new Set<ActiveSubscription>();
   const projectUnsubscribes = new Set<() => void>();
@@ -85,6 +100,7 @@ export function observeMultiHostInvalidation(
     if (!api) continue;
 
     const serverId = host.serverId;
+    const invalidateHost = () => invalidate(serverId);
 
     const attachAgents = async () => {
       try {
@@ -98,7 +114,7 @@ export function observeMultiHostInvalidation(
         subscriptions.add({
           serverId,
           kind: "agent",
-          unsubscribe: subscription.subscribe({ snapshot: invalidate, update: invalidate }),
+          unsubscribe: subscription.subscribe({ snapshot: skipFirst(invalidateHost), update: invalidateHost }),
           release: subscription.release.bind(subscription),
         });
       } catch (err) {
@@ -118,7 +134,7 @@ export function observeMultiHostInvalidation(
         subscriptions.add({
           serverId,
           kind: "workspace",
-          unsubscribe: subscription.subscribe({ snapshot: invalidate, update: invalidate }),
+          unsubscribe: subscription.subscribe({ snapshot: skipFirst(invalidateHost), update: invalidateHost }),
           release: subscription.release.bind(subscription),
         });
       } catch (err) {
@@ -131,7 +147,7 @@ export function observeMultiHostInvalidation(
 
     try {
       if (typeof api.projects?.subscribe === "function") {
-        const unsub = api.projects.subscribe(invalidate);
+        const unsub = api.projects.subscribe(invalidateHost);
         projectUnsubscribes.add(unsub);
       }
     } catch {}
