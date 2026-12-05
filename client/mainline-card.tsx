@@ -9,12 +9,14 @@ import {
   StyleSheet,
   Text,
   View,
+  type GestureResponderEvent,
 } from "react-native";
 import type { MainlineEntry } from "../shared/types";
 import { formatModelName } from "./model-formatter";
 import { useSessionPreview, type SessionPreview } from "./session-preview";
 import { isStateHovered, useHubPalette } from "./theme";
 import { formatRelativeTime } from "./time-ago";
+import { subscribeMiddleClick } from "./web";
 
 const ARCHIVE_ACTION_WIDTH = 76;
 const SWIPE_SNAP_THRESHOLD = 28;
@@ -43,6 +45,7 @@ interface MainlineCardProps {
   readonly onSwipeClose: () => void;
   readonly onArchiveEntry: (entry: MainlineEntry) => void;
   readonly onOpenSession: (agentId: string, serverId: string) => void;
+  readonly onOpenFullSession: (agentId: string, serverId: string) => void;
   readonly onOpenChildren: (entry: MainlineEntry) => void;
   readonly onOpenActions: (entry: MainlineEntry) => void;
   readonly onPreviewHoverStart?: (payload: PreviewHoverPayload) => void;
@@ -64,6 +67,7 @@ export const MainlineCard = memo(function MainlineCard({
   onSwipeClose,
   onArchiveEntry,
   onOpenSession,
+  onOpenFullSession,
   onOpenChildren,
   onOpenActions,
   onPreviewHoverStart,
@@ -217,6 +221,21 @@ export const MainlineCard = memo(function MainlineCard({
   );
 
   const { session, children, matchedChildren, effectiveStatus, effectiveAttentionKind } = entry;
+  const onOpenFullSessionRef = useRef(onOpenFullSession);
+  onOpenFullSessionRef.current = onOpenFullSession;
+  const onPreviewHoverEndRef = useRef(onPreviewHoverEnd);
+  onPreviewHoverEndRef.current = onPreviewHoverEnd;
+  const sessionTargetRef = useRef({ id: session.id, serverId: session.serverId });
+  sessionTargetRef.current = { id: session.id, serverId: session.serverId };
+
+  useEffect(() => {
+    return subscribeMiddleClick(cardSlotRef.current, () => {
+      if (justSwipedRef.current || isSwipedRef.current) return;
+      onPreviewHoverEndRef.current?.(entryIdRef.current);
+      const target = sessionTargetRef.current;
+      onOpenFullSessionRef.current(target.id, target.serverId);
+    });
+  }, []);
   const isRunning = effectiveStatus === "running";
   const isAttention = effectiveStatus === "attention";
   const isError = effectiveAttentionKind === "error";
@@ -282,14 +301,31 @@ export const MainlineCard = memo(function MainlineCard({
             ? palette.runningBorder
             : palette.hairline;
 
-  const handleBodyPress = () => {
+  const handleBodyPress = (evt?: GestureResponderEvent) => {
     if (justSwipedRef.current) return;
     onPreviewHoverEnd?.(entry.id);
     if (isSwiped) {
       onSwipeClose();
       return;
     }
+    const native = evt?.nativeEvent as
+      | { metaKey?: boolean; ctrlKey?: boolean }
+      | undefined;
+    if (native?.metaKey || native?.ctrlKey) {
+      onOpenFullSession(session.id, session.serverId);
+      return;
+    }
     onOpenSession(session.id, session.serverId);
+  };
+
+  const handleFullSessionPress = () => {
+    if (justSwipedRef.current) return;
+    onPreviewHoverEnd?.(entry.id);
+    if (isSwiped) {
+      onSwipeClose();
+      return;
+    }
+    onOpenFullSession(session.id, session.serverId);
   };
 
   const showPreviewTooltip = Boolean(
@@ -359,11 +395,11 @@ export const MainlineCard = memo(function MainlineCard({
             },
           ]}
         >
-          {/* Top: Eyebrow + Primary Title + Quiet Menu Trigger */}
+          {/* Top: Eyebrow + Primary Title + Direct Full-Page & Menu Triggers */}
           <View style={styles.topRow}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`打开会话: ${session.title}`}
+              accessibilityLabel={`快速查看对话: ${session.title}`}
               onPress={handleBodyPress}
               style={styles.titleArea}
             >
@@ -386,7 +422,72 @@ export const MainlineCard = memo(function MainlineCard({
               >
                 {showMainBadge ? session.title : session.displayTitle}
               </Text>
+            </Pressable>
 
+            <View style={styles.topActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`在完整页打开: ${session.displayTitle}`}
+                onPress={handleFullSessionPress}
+                style={(state) => [
+                  styles.openFullBtn,
+                  {
+                    backgroundColor: isStateHovered(state)
+                      ? palette.subtleFillHover
+                      : palette.subtleFill,
+                    borderColor: isStateHovered(state)
+                      ? palette.hairlineHover
+                      : palette.hairline,
+                  },
+                ]}
+              >
+                <Text
+                  selectable={false}
+                  style={[
+                    styles.openFullText,
+                    { color: isHovered ? palette.text : palette.textMuted },
+                  ]}
+                >
+                  完整页
+                </Text>
+                <Icon
+                  name="ArrowUpRight"
+                  size={11}
+                  color={isHovered ? palette.text : palette.textMuted}
+                />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="会话操作"
+                onPress={() => {
+                  if (justSwipedRef.current) return;
+                  if (isSwiped) {
+                    onSwipeClose();
+                    return;
+                  }
+                  onOpenActions(entry);
+                }}
+                style={(state) => [
+                  styles.moreBtn,
+                  {
+                    opacity: Platform.OS === "web" ? (isHovered || isStateHovered(state) ? 0.85 : 0.32) : 0.65,
+                    backgroundColor: isStateHovered(state) ? palette.subtleFill : "transparent",
+                  },
+                ]}
+              >
+                <Icon name="MoreHorizontal" size={14} color={palette.textMuted} />
+              </Pressable>
+            </View>
+          </View>
+
+          {preview || matchedChildren.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`快速查看对话: ${session.title}`}
+              onPress={handleBodyPress}
+              style={styles.bodyMid}
+            >
               {preview ? (
                 <View
                   ref={previewRef}
@@ -432,29 +533,9 @@ export const MainlineCard = memo(function MainlineCard({
                 </Text>
               ) : null}
             </Pressable>
+          ) : null}
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="会话操作"
-              onPress={() => {
-                if (justSwipedRef.current) return;
-                if (isSwiped) {
-                  onSwipeClose();
-                  return;
-                }
-                onOpenActions(entry);
-              }}
-              style={(state) => [
-                styles.moreBtn,
-                {
-                  opacity: Platform.OS === "web" ? (isHovered || isStateHovered(state) ? 0.85 : 0.22) : 0.6,
-                  backgroundColor: isStateHovered(state) ? palette.subtleFill : "transparent",
-                },
-              ]}
-            >
-              <Icon name="MoreHorizontal" size={14} color={palette.textMuted} />
-            </Pressable>
-          </View>
+          <Pressable onPress={handleBodyPress} style={styles.cardSpacer} />
 
           {/* Bottom: Typographic Footer */}
           <View style={styles.footerRow}>
@@ -584,17 +665,43 @@ const styles = StyleSheet.create({
     minHeight: 80,
     paddingHorizontal: 14,
     paddingVertical: 11,
-    justifyContent: "space-between",
-    gap: 10,
   },
   topRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: 6,
+    gap: 8,
   },
   titleArea: {
     flex: 1,
     gap: 3,
+  },
+  bodyMid: {
+    marginTop: 5,
+    gap: 3,
+  },
+  cardSpacer: {
+    flex: 1,
+    minHeight: 8,
+  },
+  topActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    flexShrink: 0,
+  },
+  openFullBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  openFullText: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: "500",
   },
   eyebrowRow: {
     flexDirection: "row",
@@ -628,8 +735,8 @@ const styles = StyleSheet.create({
     fontWeight: "400",
   },
   moreBtn: {
-    width: 22,
-    height: 22,
+    width: 24,
+    height: 24,
     borderRadius: 4,
     alignItems: "center",
     justifyContent: "center",

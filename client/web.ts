@@ -256,3 +256,79 @@ export function pickWebImages(onImages: (images: readonly PastedImageItem[]) => 
   document.body.appendChild(input);
   input.click();
 }
+
+/**
+ * Listens for mouse middle-click (button === 1) on a Web element and prevents
+ * Chromium's default autoscroll behavior. No-op on non-web platforms.
+ */
+export function subscribeMiddleClick(target: unknown, onMiddleClick: () => void): () => void {
+  if (Platform.OS !== "web") {
+    return () => {};
+  }
+  const node = target as {
+    addEventListener?: (
+      type: string,
+      listener: (evt: MouseEvent) => void,
+      options?: { passive?: boolean },
+    ) => void;
+    removeEventListener?: (type: string, listener: (evt: MouseEvent) => void) => void;
+  } | null;
+  if (!node || typeof node.addEventListener !== "function") {
+    return () => {};
+  }
+
+  const handleMouseDown = (evt: MouseEvent) => {
+    if (evt.button === 1) {
+      evt.preventDefault();
+    }
+  };
+
+  const handleAuxClick = (evt: MouseEvent) => {
+    if (evt.button !== 1) return;
+    evt.preventDefault();
+    evt.stopPropagation();
+    onMiddleClick();
+  };
+
+  node.addEventListener("mousedown", handleMouseDown, { passive: false });
+  node.addEventListener("auxclick", handleAuxClick);
+  return () => {
+    node.removeEventListener?.("mousedown", handleMouseDown);
+    node.removeEventListener?.("auxclick", handleAuxClick);
+  };
+}
+
+/**
+ * Listens for Escape key on Web (ignoring active IME composition and inputs
+ * outside `getAllowedContainer`). No-op on non-web platforms.
+ */
+export function subscribeEscapeKey(
+  getAllowedContainer: () => unknown,
+  onEscape: () => void,
+): () => void {
+  if (Platform.OS !== "web" || typeof document === "undefined") {
+    return () => {};
+  }
+
+  const handleKeyDown = (evt: KeyboardEvent) => {
+    if (evt.key !== "Escape") return;
+    if (evt.isComposing || evt.keyCode === 229) return;
+    const activeEl = document.activeElement;
+    if (
+      activeEl &&
+      (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA")
+    ) {
+      const container = getAllowedContainer() as HTMLElement | null;
+      if (!container || typeof container.contains !== "function" || !container.contains(activeEl)) {
+        return;
+      }
+    }
+    evt.preventDefault();
+    onEscape();
+  };
+
+  document.addEventListener("keydown", handleKeyDown);
+  return () => {
+    document.removeEventListener("keydown", handleKeyDown);
+  };
+}

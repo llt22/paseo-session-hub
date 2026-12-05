@@ -21,7 +21,7 @@ import { SessionDrawer } from "./session-drawer";
 import type { SessionPreview } from "./session-preview";
 import { isStateHovered, ThemePaletteProvider, useHubPalette } from "./theme";
 import { useSessions } from "./use-sessions";
-import { measureRelativeRect, type RelativeRect } from "./web";
+import { measureRelativeRect, subscribeEscapeKey, type RelativeRect } from "./web";
 import type { MainlineEntry } from "../shared/types";
 
 const GRID_GAP = 10;
@@ -114,6 +114,7 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
   } | null>(null);
 
   const containerRef = useRef<View>(null);
+  const drawerPaneRef = useRef<View>(null);
   const openTooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -239,6 +240,16 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
     () => (drawerEntryId ? filteredEntries.find((e) => e.id === drawerEntryId) ?? null : null),
     [drawerEntryId, filteredEntries],
   );
+
+  useEffect(() => {
+    if (!isWideSplit || !drawerEntry || childrenEntryId || actionEntryId) {
+      return;
+    }
+    return subscribeEscapeKey(
+      () => drawerPaneRef.current,
+      () => setDrawerEntryId(null),
+    );
+  }, [actionEntryId, childrenEntryId, drawerEntry, isWideSplit]);
 
   const handleSweep = async () => {
     try {
@@ -437,6 +448,10 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
                 hideTooltipNow();
                 setDrawerEntryId(entry.id);
               }}
+              onOpenFullSession={(agentId, serverId) => {
+                hideTooltipNow();
+                handleOpenSession(agentId, serverId);
+              }}
               onOpenChildren={(e) => {
                 hideTooltipNow();
                 setChildrenEntryId(e.id);
@@ -461,6 +476,7 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
       drawerEntryId,
       formatProjectName,
       handleArchiveEntry,
+      handleOpenSession,
       handlePreviewHoverEnd,
       handlePreviewHoverStart,
       handleSwipeClose,
@@ -574,7 +590,7 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
       </View>
 
       {isWideSplit && drawerEntry ? (
-        <View style={[styles.drawerPane, { width: drawerWidth }]}>
+        <View ref={drawerPaneRef} style={[styles.drawerPane, { width: drawerWidth }]}>
           <SessionDrawer
             entry={drawerEntry}
             ownHostId={host.id}
