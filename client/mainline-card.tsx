@@ -12,7 +12,7 @@ import {
   type GestureResponderEvent,
 } from "react-native";
 import type { MainlineEntry } from "../shared/types";
-import { formatModelName } from "./model-formatter";
+import { ProviderIcon } from "./provider-icon";
 import { useSessionPreview, type SessionPreview } from "./session-preview";
 import { isStateHovered, useHubPalette } from "./theme";
 import { formatRelativeTime } from "./time-ago";
@@ -245,7 +245,6 @@ export const MainlineCard = memo(function MainlineCard({
   if (showProjectName) eyebrowParts.push(projectLabel);
   const eyebrow = eyebrowParts.join(" / ");
 
-  const modelLabel = formatModelName(session.model, session.provider);
   const relativeTime = formatRelativeTime(entry.latestActivityAt, now);
 
   const childUrgent = entry.childAttentionCount > 0;
@@ -544,6 +543,13 @@ export const MainlineCard = memo(function MainlineCard({
               onPress={handleBodyPress}
               style={styles.footerLeft}
             >
+              <ProviderIcon
+                provider={session.provider}
+                color={palette.textMuted}
+                borderColor={palette.hairline}
+                size={13}
+              />
+
               {statusDotColor && statusText ? (
                 <View style={styles.statusInline}>
                   <View style={[styles.statusDot, { backgroundColor: statusDotColor }]} />
@@ -554,16 +560,6 @@ export const MainlineCard = memo(function MainlineCard({
                     {statusText}
                   </Text>
                 </View>
-              ) : null}
-
-              {modelLabel ? (
-                <Text
-                  selectable={false}
-                  numberOfLines={1}
-                  style={[styles.footerMeta, { color: palette.textFaint }]}
-                >
-                  {modelLabel}
-                </Text>
               ) : null}
             </Pressable>
 
@@ -769,11 +765,6 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     lineHeight: 16,
     fontWeight: "600",
-  },
-  footerMeta: {
-    fontSize: 11.5,
-    lineHeight: 16,
-    flexShrink: 1,
   },
   footerRight: {
     flexDirection: "row",
