@@ -7,6 +7,8 @@ const hubPreferencesSchema = z.object({
   sortMode: z.enum(["grouped", "activity"]).default("grouped"),
   projectAliases: z.record(z.string(), z.string()).default({}),
   pinnedProjects: z.array(z.string()).default([]),
+  /** 当前选中的项目标签（projectBucketKey），null 表示「全部」。 */
+  selectedProject: z.string().nullable().default(null),
 });
 
 export type HubPreferencesValues = z.infer<typeof hubPreferencesSchema>;

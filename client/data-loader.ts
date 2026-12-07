@@ -752,3 +752,24 @@ export function buildDisplayRows(
 
   return rows;
 }
+
+/**
+ * 单个项目标签下的卡片行：只保留属于该项目的条目，不再分组，直接铺成网格。
+ * 「按时间」按最近活动排序，「按项目」沿用项目内的默认排序（需处理、运行中优先）。
+ */
+export function buildSingleProjectRows(
+  filteredEntries: readonly MainlineEntry[],
+  bucketKey: string,
+  showHostInGroupName: boolean,
+  sortMode: SortMode,
+  columns: number,
+): readonly DisplayRow[] {
+  const entries = filteredEntries.filter(
+    (e) => projectBucketKey(e.session, showHostInGroupName) === bucketKey,
+  );
+  const sorted =
+    sortMode === "activity"
+      ? [...entries].sort((a, b) => b.latestActivityAt - a.latestActivityAt)
+      : [...entries].sort(compareEntries);
+  return chunkIntoGridRows(sorted, columns, `proj:${bucketKey}`, false);
+}

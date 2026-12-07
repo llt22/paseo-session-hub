@@ -47,6 +47,7 @@ const DEFAULT_PREF_VALUES: HubPreferencesValues = {
   sortMode: "grouped",
   projectAliases: {},
   pinnedProjects: [],
+  selectedProject: null,
 };
 
 const UNPERSISTED_PREFS: HubPrefsState = {
@@ -184,6 +185,8 @@ export interface UseSessionsState {
   readonly pinnedProjects: readonly string[];
   readonly isProjectPinned: (bucketKey: string, projectName: string) => boolean;
   readonly toggleProjectPin: (bucketKey: string, projectName: string) => boolean;
+  readonly selectedProject: string | null;
+  readonly setSelectedProject: (key: string | null) => void;
 }
 
 export function useSessions(ownHost: { id: string; label: string }): UseSessionsState {
@@ -199,6 +202,7 @@ export function useSessions(ownHost: { id: string; label: string }): UseSessions
   const [pickedSortMode, setPickedSortMode] = useState<SortMode | null>(null);
   const [pickedAliases, setPickedAliases] = useState<Record<string, string> | null>(null);
   const [pickedPinnedProjects, setPickedPinnedProjects] = useState<readonly string[] | null>(null);
+  const [pickedProject, setPickedProject] = useState<{ readonly key: string | null } | null>(null);
 
   const prefs = useHubPrefs();
   const prefsSettled = prefs.ready;
@@ -207,6 +211,7 @@ export function useSessions(ownHost: { id: string; label: string }): UseSessions
   const sortMode = pickedSortMode ?? prefs.values.sortMode;
   const projectAliases = pickedAliases ?? prefs.values.projectAliases;
   const pinnedProjects = pickedPinnedProjects ?? prefs.values.pinnedProjects;
+  const selectedProject = pickedProject ? pickedProject.key : prefs.values.selectedProject;
   const wantedHostId = pickedHostId ?? prefs.values.selectedHostId ?? ownHostId;
 
   const isAllHosts = hosts.length > 1 && wantedHostId === ALL_HOSTS_ID;
@@ -309,6 +314,14 @@ export function useSessions(ownHost: { id: string; label: string }): UseSessions
     (value: boolean) => {
       setPickedOnlyMain(value);
       savePatch({ onlyMain: value });
+    },
+    [savePatch],
+  );
+
+  const setSelectedProject = useCallback(
+    (key: string | null) => {
+      setPickedProject({ key });
+      savePatch({ selectedProject: key });
     },
     [savePatch],
   );
@@ -628,5 +641,7 @@ export function useSessions(ownHost: { id: string; label: string }): UseSessions
     pinnedProjects,
     isProjectPinned,
     toggleProjectPin,
+    selectedProject,
+    setSelectedProject,
   };
 }

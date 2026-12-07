@@ -14,9 +14,17 @@ import {
 } from "react-native";
 import { ActionModal } from "./action-modal";
 import { ChildrenModal } from "./children-modal";
-import { buildDisplayRows, projectBucketKey, type DisplayRow } from "./data-loader";
+import {
+  buildDisplayRows,
+  buildProjectBuckets,
+  buildSingleProjectRows,
+  isBucketPinned,
+  projectBucketKey,
+  type DisplayRow,
+} from "./data-loader";
 import { HubHeader } from "./hub-header";
 import { MainlineCard, type PreviewHoverPayload } from "./mainline-card";
+import { ProjectTabs, type ProjectTabItem } from "./project-tabs";
 import { SessionDrawer } from "./session-drawer";
 import type { SessionPreview } from "./session-preview";
 import { isStateHovered, ThemePaletteProvider, useHubPalette } from "./theme";
@@ -65,6 +73,7 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
   const toast = useToast();
 
   const {
+    allEntries,
     filteredEntries,
     projectBuckets,
     stats,
@@ -96,6 +105,8 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
     pinnedProjects,
     isProjectPinned,
     toggleProjectPin,
+    selectedProject,
+    setSelectedProject,
   } = useSessions(host);
 
   const [now, setNow] = useState(() => Date.now());
@@ -213,9 +224,35 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
     );
   }, [effectiveListWidth, gutter, layout.compact]);
 
+  // 项目标签按全部会话统计（不受状态筛选和搜索影响），保证标签位置稳定：置顶在前，其余按最近活动。
+  const projectTabItems = useMemo((): readonly ProjectTabItem[] => {
+    const pinnedSet = new Set(pinnedProjects);
+    return buildProjectBuckets(allEntries, isAllHosts, pinnedProjects)
+      .map((bucket) => ({
+        bucket,
+        isPinned: isBucketPinned(bucket, pinnedSet),
+        label: formatProjectName(
+          bucket.entries[0]?.session.projectId ?? bucket.projectId,
+          bucket.projectName,
+        ),
+      }))
+      .sort((a, b) => {
+        if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+        return b.bucket.lastUpdatedAt - a.bucket.lastUpdatedAt;
+      });
+  }, [allEntries, formatProjectName, isAllHosts, pinnedProjects]);
+
+  // 记住的项目已不存在（归档完了、切了主机）时回到「全部」
+  const activeProjectKey =
+    selectedProject && projectTabItems.some((t) => t.bucket.projectId === selectedProject)
+      ? selectedProject
+      : null;
+
   const displayRows = useMemo(
     () =>
-      buildDisplayRows(
+      activeProjectKey
+        ? buildSingleProjectRows(filteredEntries, activeProjectKey, isAllHosts, sortMode, columns)
+        : buildDisplayRows(
         projectBuckets,
         filteredEntries,
         sortMode,
@@ -223,7 +260,17 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
         activeTab === "all" && searchQuery.trim().length === 0,
         pinnedProjects,
       ),
-    [activeTab, columns, filteredEntries, pinnedProjects, projectBuckets, searchQuery, sortMode],
+    [
+      activeProjectKey,
+      activeTab,
+      columns,
+      filteredEntries,
+      isAllHosts,
+      pinnedProjects,
+      projectBuckets,
+      searchQuery,
+      sortMode,
+    ],
   );
 
   const childrenModalEntry = useMemo(
@@ -530,6 +577,20 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
           horizontalPadding={gutter}
         />
 
+        {projectTabItems.length > 1 ? (
+          <ProjectTabs
+            items={projectTabItems}
+            totalCount={allEntries.length}
+            selectedKey={activeProjectKey}
+            onSelect={(key) => {
+              hideTooltipNow();
+              setSelectedProject(key);
+            }}
+            showHostLabel={isAllHosts}
+            horizontalPadding={gutter}
+          />
+        ) : null}
+
         {error ? (
           <View
             style={[
@@ -553,12 +614,13 @@ function SessionHubContent({ layout, host, navigation }: PluginSurfaceProps) {
                   ? `未找到与 "${searchQuery}" 匹配的主线或子会话`
                   : "当前筛选条件下暂无内容"}
               </Text>
-              {searchQuery || activeTab !== "all" ? (
+              {searchQuery || activeTab !== "all" || activeProjectKey ? (
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {
                     setSearchQuery("");
                     setActiveTab("all");
+                    setSelectedProject(null);
                   }}
                   style={[styles.resetBtn, { borderColor: palette.hairline }]}
                 >
