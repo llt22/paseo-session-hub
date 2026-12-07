@@ -1,4 +1,5 @@
 import { Icon } from "@getpaseo/plugin/client/react-native";
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ProjectBucket } from "../shared/types";
 import { isStateHovered, useHubPalette } from "./theme";
@@ -19,7 +20,10 @@ interface ProjectTabsProps {
   readonly horizontalPadding: number;
 }
 
-/** 一个项目一个标签，换行平铺，所有项目一眼可见，不用上下翻找。 */
+/** 收起时最多显示的项目标签数（不含「全部」） */
+const COLLAPSED_LIMIT = 10;
+
+/** 一个项目一个标签，默认只显示前 10 个，其余点「展开更多」。名称完整显示不省略。 */
 export function ProjectTabs({
   items,
   totalCount,
@@ -29,6 +33,15 @@ export function ProjectTabs({
   horizontalPadding,
 }: ProjectTabsProps) {
   const palette = useHubPalette();
+  const [expanded, setExpanded] = useState(false);
+
+  const hiddenCount = Math.max(0, items.length - COLLAPSED_LIMIT);
+  let visibleItems = expanded ? items : items.slice(0, COLLAPSED_LIMIT);
+  // 收起状态下，当前选中的项目排在 10 个之后也要露出来，否则看不出选的是谁
+  if (!expanded && selectedKey && !visibleItems.some((i) => i.bucket.projectId === selectedKey)) {
+    const selected = items.find((i) => i.bucket.projectId === selectedKey);
+    if (selected) visibleItems = [...visibleItems, selected];
+  }
 
   const renderTab = (
     key: string | null,
@@ -67,10 +80,9 @@ export function ProjectTabs({
           },
         ]}
       >
-        {opts.pinned ? <Icon name="Pin" size={10} color={palette.textFaint} /> : null}
+        {opts.pinned ? <Icon name="Pin" size={12} color={palette.textFaint} /> : null}
         {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
         <Text
-          numberOfLines={1}
           style={[
             styles.label,
             {
@@ -82,7 +94,7 @@ export function ProjectTabs({
           {label}
         </Text>
         {opts.hostLabel ? (
-          <Text numberOfLines={1} style={[styles.host, { color: palette.textFaint }]}>
+          <Text style={[styles.host, { color: palette.textFaint }]}>
             {opts.hostLabel}
           </Text>
         ) : null}
@@ -100,7 +112,7 @@ export function ProjectTabs({
     >
       <View style={styles.inner}>
         {renderTab(null, "全部", totalCount)}
-        {items.map((item) =>
+        {visibleItems.map((item) =>
           renderTab(item.bucket.projectId, item.label, item.bucket.entries.length, {
             running: item.bucket.runningCount,
             attention: item.bucket.attentionCount,
@@ -108,6 +120,26 @@ export function ProjectTabs({
             hostLabel: showHostLabel ? item.bucket.serverLabel : undefined,
           }),
         )}
+        {hiddenCount > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={expanded ? "收起项目标签" : `展开更多 ${hiddenCount} 个项目`}
+            onPress={() => setExpanded((v) => !v)}
+            style={(state) => [
+              styles.tab,
+              styles.moreTab,
+              {
+                backgroundColor: isStateHovered(state) ? palette.subtleFill : "transparent",
+                borderColor: palette.hairline,
+              },
+            ]}
+          >
+            <Text style={[styles.label, { color: palette.textMuted }]}>
+              {expanded ? "收起" : `展开更多 ${hiddenCount}`}
+            </Text>
+            <Icon name={expanded ? "ChevronUp" : "ChevronDown"} size={14} color={palette.textMuted} />
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -115,7 +147,7 @@ export function ProjectTabs({
 
 const styles = StyleSheet.create({
   outer: {
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderBottomWidth: 1,
   },
   inner: {
@@ -124,35 +156,36 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 6,
+    gap: 8,
   },
   tab: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    maxWidth: 260,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 6,
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 7,
     borderWidth: 1,
   },
+  moreTab: {
+    borderStyle: "dashed",
+  },
   dot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
   label: {
-    flexShrink: 1,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  host: {
     fontSize: 12,
     lineHeight: 16,
   },
-  host: {
-    fontSize: 10.5,
-    lineHeight: 14,
-  },
   count: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 20,
     fontVariant: ["tabular-nums"],
   },
 });
