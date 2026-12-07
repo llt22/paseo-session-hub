@@ -202,7 +202,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   moreLabel: {
-    flex: 0,
+    flexShrink: 0,
   },
   labelBox: {
     flex: 1,
