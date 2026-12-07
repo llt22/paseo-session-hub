@@ -1,144 +1,124 @@
-# Paseo Session Hub (会话中心)
+# Paseo Session Hub（会话中心）
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Paseo](https://img.shields.io/badge/Paseo->=0.9.0-6366F1.svg)](https://paseo.sh)
+[![Paseo](https://img.shields.io/badge/Paseo-%3E%3D0.10.0--beta.1-6366F1.svg)](https://paseo.sh)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6.svg)](https://www.typescriptlang.org/)
 [![React Native](https://img.shields.io/badge/React_Native-0.81-61DAFB.svg)](https://reactnative.dev/)
 
-为 **[Paseo](https://paseo.sh)** 量身打造的 **Linear / Raycast 级全局会话管理中心与看板**。告别杂乱的嵌套折叠与视觉噪点，跨项目秒级检索、管理与调度所有 AI 编码会话。
-
-服务端跨项目分叉补丁会修改 macOS Paseo 安装目录中的前端资源。入口选择必须检查 `var __BUNDLE_START_TIME__=` 启动标记，且仅在唯一匹配时写入；不能取第一个 `index-*.js`，因为动态分块也使用此命名，会导致重启后 `__d is not defined` 白屏。未找到唯一入口时保留原页面。
+为 **[Paseo](https://paseo.sh)** 打造的全局会话管理中心，采用**主线卡片网格 + 右侧实时抽屉**架构，支持跨项目、多主机检索与调度 AI 编码会话。
 
 ---
 
-## ✨ 核心特性 (Features)
+## 核心特性
 
-### 1. ⚡ 极简流线视觉 (Linear / Raycast Aesthetic)
-* **彻底告别“砖墙疲劳”**：摒弃带框小盒子的机械堆叠，采用现代纯扁平单行/微卡片设计与通透呼吸感（48px 舒适行高）。
-* **原生无缝秒切**：基于 Paseo SDK `navigation.openAgent`，应用内瞬时激活跳转，绝不跳外部浏览器。
+### 1. 主线卡片与状态分层
+- **主线聚合**：默认「仅主线」聚合子会话，也可切换「全部」平铺查看所有会话；搜索同时匹配项目名、主线、子会话标题与模型。
+- **状态直达**：顶部筛选标签支持「全部 / 运行中 / 需处理」；运行中与待审批/报错卡片自动置顶并高亮边框。
+- **消息预览与浮层**：卡片直接展示最近一条用户或 AI 消息摘要；Web 端鼠标悬停长摘要可弹出完整内容浮层。
+- **快捷归档**：支持卡片左滑（或触控板横滑）呼出「归档」按钮，也支持在顶部一键「归档 N 个已结束子会话」。
 
-### 2. 🎴 三种视图自由秒切 (Three View Modes)
-* **⚡ 时间线模式 (Timeline)**：默认将所有项目的会话按**最近活跃时间**自然平铺，谁刚回复/谁在干活谁立刻置顶。
-* **🎴 卡片网格模式 (Card Grid)**：自适应 **3 列紧凑网格**，所有卡片高度（136px）与基线严格 Pixel-Perfect 对齐。
-* **📁 项目分组模式 (By Project)**：按工程维度一键折叠/展开，清晰掌控各个代码库的任务分布。
+### 2. 项目标签栏与分组排序
+- **项目标签快速切换**：顶部等宽网格展示项目标签，带运行中（绿点）/ 需处理（橙点）状态指示；默认收起为两行，超出时通过「展开更多」查看并支持内部滚动，选中后自动收起。
+- **双排序模式**：支持「按项目」（置顶项目优先，附带项目统计与置顶按钮）和「按时间」（按最近活跃时间全局排序）。
+- **项目中文名自动识别**：服务端扫描项目根目录的 `一页纸.md`、`docs/一页纸.md`、`README.md`、`CLAUDE.md`、`AGENTS.md` 首标题及 `package.json` / `pyproject.toml` 描述并缓存，也可在操作弹窗内手动覆盖中文别名。
 
-### 3. 👁️ 强弱明暗视觉分层 (Visual Dimming Hierarchy)
-* **全量保留不丢失**：不强制隐藏任何历史会话，100+ 记录随时通览与搜索。
-* **已结束会话自动降权（`opacity: 0.45`）**：旧记录化为淡雅背景，大脑自动略过；**运行中（🟢 绿色呼吸灯）** 与 **待处理（🟠 琥珀色警示灯）** 保持 100% 鲜活高亮，毫秒级聚焦重点。
+### 3. 侧边实时对话抽屉
+- **不离开看板直接对话**：点击卡片即可在右侧抽屉（窄屏下为弹窗）实时查看最新轮次消息、工具调用、报错通知与上下文压缩状态。
+- **就地审批与续聊**：支持直接在抽屉内批准或拒绝待处理的权限请求；输入框支持 `Enter` 发送（`Shift + Enter` 换行）以及 Web 端 `Cmd + V` 粘贴图片或选取图片附件发送。
+- **一键跳转原生会话**：点击卡片左下角「进入会话」（或 `Cmd/Ctrl + 点击`、鼠标中键）可直达 Paseo 原生完整会话页。
 
-### 4. ✏️ 会话标题行内重命名 (Inline Rename)
-* 点击任意会话旁的 **✏️ 铅笔图标**，直接进入行内编辑，改完按 **`Enter` 回车键**（或点击 ✓）即可秒级持久化。
-* 全端联动更新：侧边栏、标题栏与面板数据毫秒级同步。
-
-### 5. 🏷️ AI 模型名称智能弱化 (Model Normalization)
-* 自动清洗冗长技术路径（如 `cpa-gpt/gemini-3.7-flash-high` ➔ `Gemini 3.7`），并进行低饱和度弱化渲染，不再抢占 Prompt 视觉焦点。
-
-### 6. 🔍 多维即时模糊搜索 & 一键清理 (Search & Bulk Sweep)
-* 支持同时按 **项目名、Prompt 标题、工作区、模型或状态** 联合即输即显过滤。
-* 右上角提供 **「一键清理 X 个已结束」** 批量归档按钮，快速释放视线。
+### 4. 多主机管理与跨项目分叉补丁
+- **多 Host 切换**：存在多个已连接主机时，顶部自动出现主机切换栏，支持单机查看或跨主机汇总。
+- **跨项目分叉（仅 macOS 桌面端）**：插件服务端会监听 `/Applications/Paseo.app` 的前端资源目录，向消息分叉菜单注入「分叉到其他项目...」选项。为避免匹配动态分块导致白屏，入口定位严格校验唯一 `var __BUNDLE_START_TIME__=` 启动标记并生成带内容哈希的 `index-custom-<hash>.js`（未唯一匹配时保留原页面不动）。
 
 ---
 
-## 📸 视图模式一览
+## 快捷操作
 
-```text
-┌──────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│  🔍 搜索项目、会话标题、Prompt 或模型...                          [时间线]  [卡片]  [按项目]   [清理 106个已结束]  ↻ │
-├──────────────────────────────────────────────────────────────────────────────────────────────────────────┤
-│  [ 全部会话 127 ]   [ 运行中 0 ]   [ 🟠 待处理 1 ]   [ 空闲 20 ]   [ 已结束 106 ]                                 │
-├──────────────────────────────────────────────────────────────────────────────────────────────────────────┤
-│                                                                                                          │
-│  🟠 haike-de12       别人今天说的，刚刚和客户交流下... 调研海科...            4分前    Opus 5.5    待处理 │
-│  ⚪ haike-de12       插件是源码吗，可以自定义修改内容吗 调研海科...           13分前   Gemini 3.7  空闲   │
-│  ⚪ ekc-ai           两个文档在下载目录，你找一下     海科需求   +3,122      56分前   GPT-5.6     空闲   │
-│  💤 ekc-ai-rebuild   Senior Advisor: 切片 15 去留判定  本体平台              13小时前             已结束 │
-│                                                                                                          │
-└──────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-```
+| 操作 | 方式 | 说明 |
+| :--- | :--- | :--- |
+| **全局呼出看板** | `Cmd + K` / `Ctrl + K` 或点击侧边栏「会话中心」 | 在 Command Center 输入 `hub`、`session`、`会话` 等关键词直达 |
+| **打开对话抽屉** | 左键点击卡片正文 | 宽屏下右侧分栏打开，窄屏下弹窗打开；按 `Esc` 关闭 |
+| **跳转完整会话页** | 点击「进入会话」按钮、`Cmd/Ctrl + 点击` 或鼠标中键 | 使用 Paseo 原生导航打开完整会话页 |
+| **滑动归档** | 左滑卡片 / 触控板向左横滑 | 展开右侧红色「归档」按钮 |
+| **工作区与项目操作** | 点击卡片右上角 `...` | 重命名所属工作区、设置项目中文别名、置顶/取消置顶项目、归档会话 |
+| **查看与清理子会话** | 点击卡片右下角子会话标签 | 打开子会话列表弹窗，可跳转单个子会话或一键归档已结束子会话 |
 
 ---
 
-## 📦 安装方法 (Installation)
+## 安装方法
 
 ### 方式 1：从 GitHub 直接安装（推荐）
 
-在终端中执行：
-
 ```bash
-# 安装并启用 session-hub
 paseo plugin install https://github.com/llt22/paseo-session-hub.git
 ```
 
 ### 方式 2：本地源码安装
 
 ```bash
-# 1. 克隆仓库至本地
 git clone https://github.com/llt22/paseo-session-hub.git ~/.paseo/plugins/session-hub
-
-# 2. 安装并信任本地插件
 paseo plugin install ~/.paseo/plugins/session-hub
 ```
 
 ---
 
-## ⌨️ 快捷操作与使用技巧
-
-| 操作 | 快捷键 / 交互 | 说明 |
-| :--- | :--- | :--- |
-| **全局呼出看板** | `Cmd + K` (Mac) / `Ctrl + K` (Win) | 输入 `hub` 或 `会话` 按回车直接呼出 |
-| **快速重命名标题** | 点击 ✏️ 或双击标题 | 输入新标题后按 `Enter` 确认保存，`Esc` 取消 |
-| **切换视图模式** | 点击右上角 `[时间线] / [卡片] / [按项目]` | 毫秒级无缝切换布局 |
-| **一键批量清理** | 点击右上角 `[清理 X 个已结束]` | 一键批量归档所有 Closed 状态的冗余历史 |
-| **分类快速过滤** | 点击顶部状态药丸 Tab | 过滤 `运行中 🟢`、`待处理 🟠`、`空闲 ⚪` 等 |
-
----
-
-## 🛠️ 项目目录结构
+## 项目目录结构
 
 ```text
-paseo-session-hub/
+session-hub/
 ├── client/
-│   ├── data-loader.ts           # 会话聚合、状态判定与多维搜索算法
-│   ├── diff-badge.tsx           # 极简代码 Diff 变动胶囊 (+82 -14)
-│   ├── filter-tabs.tsx          # 状态药丸 Tab 族
-│   ├── model-formatter.ts       # AI 模型名称规范化与精简引擎
-│   ├── observation.ts           # 实时事件订阅与防抖刷新引擎
-│   ├── project-group-card.tsx   # 项目树形分组卡片视图
-│   ├── search-bar.tsx           # Linear 风格即时搜索栏 + 视图三模切换
-│   ├── session-card.tsx         # 3 列自适应高度对齐卡片网格组件
-│   ├── session-hub-view.tsx     # 主看板 Surface 容器 (Dark/Light 自适应)
-│   ├── session-row.tsx          # 核心单行流线型条目组件 (带内联重命名)
-│   ├── time-ago.ts              # 人性化相对时间格式化
-│   └── use-sessions.ts          # React Hook 数据层 (TanStack Query + Mutations)
+│   ├── action-modal.tsx       # 会话操作弹窗（重命名工作区、项目别名、置顶、归档）
+│   ├── children-modal.tsx     # 子会话列表与批量归档弹窗
+│   ├── data-loader.ts         # 会话聚合、主线/子会话归组、多维过滤与排序
+│   ├── host-switcher.tsx      # 多主机切换条
+│   ├── hosts.ts               # 多主机 API 解析与状态汇总
+│   ├── hub-header.tsx         # 顶部搜索栏、排序/范围切换、状态 Tab 与批量归档
+│   ├── lite-markdown.tsx      # 抽屉内轻量 Markdown 渲染
+│   ├── mainline-card.tsx      # 主线卡片组件（预览、悬停提示、左滑归档、子会话入口）
+│   ├── model-formatter.ts     # 模型与 Provider 名称格式化
+│   ├── observation.ts         # 实时事件监听与节流刷新
+│   ├── project-tabs.tsx       # 项目标签等宽网格（两行折叠 / 展开更多）
+│   ├── session-drawer.tsx     # 右侧实时对话抽屉（流式更新、权限审批、图片粘贴发送）
+│   ├── session-hub-view.tsx   # 主看板容器（响应式分栏、悬停浮层、弹窗调度）
+│   ├── session-preview.ts     # 卡片最新消息摘要提取与缓存
+│   ├── theme.ts               # 明暗主题调色板
+│   ├── time-ago.ts            # 相对时间格式化
+│   ├── use-sessions.ts        # 数据查询、设备偏好持久化与变更操作 Hook
+│   └── web.ts                 # Web 端辅助工具（浮层定位、中键/Esc 监听、图片粘贴读取）
+├── server/
+│   └── project-labels.ts      # 本地项目中文名称扫描器（60 秒缓存）
 ├── shared/
-│   ├── constants.ts             # 状态配色与标签常量
-│   └── types.ts                 # 严格的领域模型与 TypeScript 契约
-├── index.client.tsx             # 客户端挂载 (侧边栏图标 + Cmd+K 快捷命令)
-├── index.server.ts              # 后端服务挂载入口
-├── paseo-plugin.json            # 插件元数据清单
+│   ├── constants.ts           # 全局常量与状态筛选 Tab 定义
+│   ├── contracts.ts           # RPC 契约定义（projects.labels）
+│   ├── settings.ts            # 设备级偏好设置 Schema（hub-prefs）
+│   └── types.ts               # 核心领域类型定义
+├── index.client.tsx           # 客户端入口（注册 Surface、侧边栏入口与 Cmd+K 指令）
+├── index.server.ts            # 服务端入口（注册 RPC 与 macOS 跨项目分叉补丁守护）
+├── paseo-plugin.json          # 插件元数据（要求 Paseo >= 0.10.0-beta.1）
 ├── package.json
 └── tsconfig.json
 ```
 
 ---
 
-## 💻 本地二次开发 (Development)
-
-修改代码后，无需重启 Paseo 客户端，只需在终端执行：
+## 本地开发
 
 ```bash
-# 重新加载插件（即时编译并生效）
+# 重新加载插件（即时编译生效）
 paseo plugin reload session-hub
 
-# 查看实时运行日志
+# 查看运行日志
 paseo plugin logs session-hub
 
 # 静态类型检查
-bun x tsc --noEmit
+bun run typecheck
 ```
+
+插件偏好设置（选中主机、仅主线开关、排序模式、项目中文别名、置顶项目、当前选中项目标签）通过 Paseo `scope: "device"` 配置保存在本地设备中。
 
 ---
 
-## 📄 开源许可 (License)
+## 开源许可
 
 本项目采用 [MIT License](LICENSE) 开源许可。
