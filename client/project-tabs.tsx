@@ -1,6 +1,14 @@
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+} from "react-native";
 import type { ProjectBucket } from "../shared/types";
 import { isStateHovered, useHubPalette } from "./theme";
 
@@ -27,6 +35,8 @@ const MIN_COLUMNS = 2;
 const MAX_COLUMNS = 6;
 /** 收起时显示的行数：「全部」+ 若干项目 +「展开更多」正好铺满两行 */
 const COLLAPSED_ROWS = 2;
+/** 展开后标签区最多占窗口高度的比例，超出部分在标签区内滚动（手机上不至于把卡片挤出屏幕） */
+const EXPANDED_MAX_HEIGHT_RATIO = 0.45;
 
 /**
  * 一个项目一个标签，等宽网格排列，名称完整显示（过长就换行，不省略）。
@@ -43,6 +53,7 @@ export function ProjectTabs({
   const palette = useHubPalette();
   const [expanded, setExpanded] = useState(false);
   const [gridWidth, setGridWidth] = useState(0);
+  const { height: windowHeight } = useWindowDimensions();
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const w = Math.floor(e.nativeEvent.layout.width);
@@ -94,7 +105,10 @@ export function ProjectTabs({
         accessibilityRole="tab"
         accessibilityState={{ selected: active }}
         accessibilityLabel={`${label} ${count} 个会话`}
-        onPress={() => onSelect(key)}
+        onPress={() => {
+          setExpanded(false);
+          onSelect(key);
+        }}
         style={(state) => [
           styles.tab,
           { width: tabWidth },
@@ -135,41 +149,61 @@ export function ProjectTabs({
     <View
       style={[
         styles.outer,
-        { paddingHorizontal: horizontalPadding, borderBottomColor: palette.hairline },
+        {
+          paddingHorizontal: horizontalPadding,
+          borderBottomColor: palette.hairline,
+        },
       ]}
     >
-      <View style={styles.inner} onLayout={handleLayout}>
-        {renderTab(null, "全部", totalCount)}
-        {visibleItems.map((item) =>
-          renderTab(item.bucket.projectId, item.label, item.bucket.entries.length, {
-            running: item.bucket.runningCount,
-            attention: item.bucket.attentionCount,
-            pinned: item.isPinned,
-            hostLabel: showHostLabel ? item.bucket.serverLabel : undefined,
-          }),
-        )}
-        {hiddenCount > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={expanded ? "收起项目标签" : `展开更多 ${hiddenCount} 个项目`}
-            onPress={() => setExpanded((v) => !v)}
-            style={(state) => [
-              styles.tab,
-              styles.moreTab,
-              { width: tabWidth },
-              {
-                backgroundColor: isStateHovered(state) ? palette.subtleFill : "transparent",
-                borderColor: palette.hairline,
-              },
-            ]}
-          >
-            <Text style={[styles.label, styles.moreLabel, { color: palette.textMuted }]}>
-              {expanded ? "收起" : `展开更多 ${hiddenCount}`}
-            </Text>
-            <Icon name={expanded ? "ChevronUp" : "ChevronDown"} size={14} color={palette.textMuted} />
-          </Pressable>
-        ) : null}
-      </View>
+      <ScrollView
+        style={
+          expanded
+            ? {
+                maxHeight: Math.round(windowHeight * EXPANDED_MAX_HEIGHT_RATIO),
+              }
+            : undefined
+        }
+        scrollEnabled={expanded}
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={expanded}
+      >
+        <View style={styles.inner} onLayout={handleLayout}>
+          {renderTab(null, "全部", totalCount)}
+          {visibleItems.map((item) =>
+            renderTab(item.bucket.projectId, item.label, item.bucket.entries.length, {
+              running: item.bucket.runningCount,
+              attention: item.bucket.attentionCount,
+              pinned: item.isPinned,
+              hostLabel: showHostLabel ? item.bucket.serverLabel : undefined,
+            }),
+          )}
+          {hiddenCount > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={expanded ? "收起项目标签" : `展开更多 ${hiddenCount} 个项目`}
+              onPress={() => setExpanded((v) => !v)}
+              style={(state) => [
+                styles.tab,
+                styles.moreTab,
+                { width: tabWidth },
+                {
+                  backgroundColor: isStateHovered(state) ? palette.subtleFill : "transparent",
+                  borderColor: palette.hairline,
+                },
+              ]}
+            >
+              <Text style={[styles.label, styles.moreLabel, { color: palette.textMuted }]}>
+                {expanded ? "收起" : `展开更多 ${hiddenCount}`}
+              </Text>
+              <Icon
+                name={expanded ? "ChevronUp" : "ChevronDown"}
+                size={14}
+                color={palette.textMuted}
+              />
+            </Pressable>
+          ) : null}
+        </View>
+      </ScrollView>
     </View>
   );
 }
