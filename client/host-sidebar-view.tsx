@@ -14,10 +14,11 @@ import {
   useWorkspace,
   useWorkspaces,
 } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
   Modal,
@@ -31,13 +32,22 @@ import {
 } from "react-native";
 import { ALL_HOSTS_ID } from "../shared/constants";
 import { getProjectLabels } from "../shared/contracts";
-import { type HubPreferencesValues, hubPreferences } from "../shared/settings";
+import {
+  DEFAULT_HUB_PREFERENCES,
+  type HubPreferencesValues,
+  hubPreferences,
+} from "../shared/settings";
 
 type SidebarSortMode = "grouped" | "activity";
 type ClassifiedStatus = "attention" | "running" | "idle" | "closed";
+type DotAnimationMode = "static" | "pulse" | "breathe";
 
 const HAS_CHINESE_RE = /[\u4e00-\u9fff]/;
+const MAIN_LABEL = "paseo.main";
+const PARENT_AGENT_ID_LABEL = "paseo.parent-agent-id";
 const RECENT_PROJECT_LIMIT = 6;
+const MAX_PARENT_DEPTH = 12;
+const USE_NATIVE_DRIVER = Platform.OS !== "web";
 
 const PROJECT_BADGE_COLORS = [
   "#5869A8",
@@ -48,20 +58,30 @@ const PROJECT_BADGE_COLORS = [
   "#9B566E",
 ] as const;
 
-const DEFAULT_SIDEBAR_PREFS: HubPreferencesValues = {
-  selectedHostId: null,
-  onlyMain: true,
-  sortMode: "grouped",
-  projectAliases: {},
-  pinnedProjects: [],
-  selectedProject: null,
-  sidebarCollapsedHosts: [],
-  sidebarCollapsedProjects: [],
-  sidebarFocusCollapsed: false,
-  sidebarSelectedHostId: null,
-  sidebarSortMode: "grouped",
-  sidebarOnlyMain: true,
-};
+function stripMainSuffix(title: string): string {
+  const stripped = title.replace(/\s*[·•]\s*主\s*$/, "").trim();
+  return stripped.length > 0 ? stripped : title;
+}
+
+function getParentAgentId(agent: PluginAgentSnapshot): string | null {
+  return agent.parentAgentId || agent.labels?.[PARENT_AGENT_ID_LABEL] || null;
+}
+
+function isMainAgentSnapshot(agent: PluginAgentSnapshot): boolean {
+  const labels = agent.labels ?? {};
+  if (labels[MAIN_LABEL] === "1" || labels[MAIN_LABEL] === "true") return true;
+  const title = agent.title?.trim() ?? "";
+  return /(?:^|\s|[·•])主$/.test(title);
+}
+
+function isUrgentAgentSnapshot(agent: PluginAgentSnapshot): boolean {
+  if (agent.status === "closed") return false;
+  return (
+    agent.status === "error" ||
+    agent.attentionReason === "permission" ||
+    agent.attentionReason === "error"
+  );
+}
 
 function classifyAgentStatus(agent: PluginAgentSnapshot): ClassifiedStatus {
   if (agent.status === "closed") return "closed";
@@ -79,15 +99,10 @@ function classifyAgentStatus(agent: PluginAgentSnapshot): ClassifiedStatus {
   return "idle";
 }
 
-function stripMainSuffix(title: string): string {
-  const stripped = title.replace(/\s*[·•]\s*主\s*$/, "").trim();
-  return stripped.length > 0 ? stripped : title;
-}
-
-function formatCompactTime(iso: string): string {
+function formatCompactTime(iso: string, nowTs: number): string {
   const ts = Date.parse(iso);
   if (!ts || Number.isNaN(ts)) return "";
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  const diffSec = Math.max(0, Math.floor((nowTs - ts) / 1000));
   if (diffSec < 60) return "刚刚";
   const min = Math.floor(diffSec / 60);
   if (min < 60) return `${min}m`;
@@ -99,16 +114,14 @@ function formatCompactTime(iso: string): string {
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }
 
-function getAgentStatusColor(
-  agent: PluginAgentSnapshot,
+function getStatusColor(
+  status: ClassifiedStatus,
+  isError: boolean,
   colors: PluginSidebarViewProps["theme"]["colors"],
 ): string {
-  const kind = classifyAgentStatus(agent);
-  if (kind === "closed" || kind === "idle") return colors.foregroundMuted;
-  if (agent.status === "error" || agent.attentionReason === "error") {
-    return colors.statusDanger;
-  }
-  if (kind === "attention") return colors.statusWarning;
+  if (status === "closed" || status === "idle") return colors.foregroundMuted;
+  if (isError) return colors.statusDanger;
+  if (status === "attention") return colors.statusWarning;
   return colors.statusSuccess;
 }
 
@@ -122,9 +135,29 @@ function getHostStatusColor(
   return colors.foregroundMuted;
 }
 
-const USE_NATIVE_DRIVER = Platform.OS !== "web";
+function useReduceMotion(): boolean {
+  const [reduceMotion, setReduceMotion] = useState(false);
 
-type DotAnimationMode = "static" | "pulse" | "breathe";
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (mounted) setReduceMotion(Boolean(enabled));
+      })
+      .catch(() => {});
+
+    const sub = AccessibilityInfo.addEventListener?.("reduceMotionChanged", (enabled) => {
+      if (mounted) setReduceMotion(Boolean(enabled));
+    });
+
+    return () => {
+      mounted = false;
+      sub?.remove?.();
+    };
+  }, []);
+
+  return reduceMotion;
+}
 
 function AnimatedDotCore({
   color,
@@ -139,7 +172,7 @@ function AnimatedDotCore({
 
   useEffect(() => {
     progress.setValue(0);
-    const loop =
+    const anim =
       mode === "pulse"
         ? Animated.loop(
             Animated.sequence([
@@ -161,21 +194,21 @@ function AnimatedDotCore({
             Animated.sequence([
               Animated.timing(progress, {
                 toValue: 1,
-                duration: 750,
+                duration: 800,
                 easing: Easing.inOut(Easing.ease),
                 useNativeDriver: USE_NATIVE_DRIVER,
               }),
               Animated.timing(progress, {
                 toValue: 0,
-                duration: 750,
+                duration: 800,
                 easing: Easing.inOut(Easing.ease),
                 useNativeDriver: USE_NATIVE_DRIVER,
               }),
             ]),
           );
-    loop.start();
+    anim.start();
     return () => {
-      loop.stop();
+      anim.stop();
     };
   }, [mode, progress]);
 
@@ -216,11 +249,7 @@ function AnimatedDotCore({
 
   const breatheOpacity = progress.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 0.4],
-  });
-  const breatheScale = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1.08, 0.88],
+    outputRange: [1, 0.45],
   });
   return (
     <Animated.View
@@ -230,7 +259,6 @@ function AnimatedDotCore({
         borderRadius: size / 2,
         backgroundColor: color,
         opacity: breatheOpacity,
-        transform: [{ scale: breatheScale }],
       }}
     />
   );
@@ -241,13 +269,15 @@ function StatusDot({
   size = 7,
   opacity = 1,
   mode = "static",
+  reduceMotion = false,
 }: {
   readonly color: string;
   readonly size?: number;
   readonly opacity?: number;
   readonly mode?: DotAnimationMode;
+  readonly reduceMotion?: boolean;
 }) {
-  if (mode === "static") {
+  if (mode === "static" || reduceMotion) {
     return (
       <View
         style={{
@@ -261,6 +291,125 @@ function StatusDot({
     );
   }
   return <AnimatedDotCore color={color} size={size} mode={mode} />;
+}
+
+function AnimatedRowIndicator({
+  color,
+  mode,
+}: {
+  readonly color: string;
+  readonly mode: Exclude<DotAnimationMode, "static">;
+}) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    progress.setValue(0);
+    // 运行中持续平滑旋转；需处理铃铛在出现时轻摇 2 下后停在醒目静态，避免长期晃眼与耗电
+    const anim =
+      mode === "pulse"
+        ? Animated.loop(
+            Animated.timing(progress, {
+              toValue: 1,
+              duration: 1100,
+              easing: Easing.linear,
+              useNativeDriver: USE_NATIVE_DRIVER,
+            }),
+          )
+        : Animated.sequence([
+            Animated.timing(progress, {
+              toValue: 1,
+              duration: 110,
+              easing: Easing.inOut(Easing.ease),
+              useNativeDriver: USE_NATIVE_DRIVER,
+            }),
+            Animated.timing(progress, {
+              toValue: -1,
+              duration: 160,
+              easing: Easing.inOut(Easing.ease),
+              useNativeDriver: USE_NATIVE_DRIVER,
+            }),
+            Animated.timing(progress, {
+              toValue: 0.7,
+              duration: 140,
+              easing: Easing.inOut(Easing.ease),
+              useNativeDriver: USE_NATIVE_DRIVER,
+            }),
+            Animated.timing(progress, {
+              toValue: -0.5,
+              duration: 120,
+              easing: Easing.inOut(Easing.ease),
+              useNativeDriver: USE_NATIVE_DRIVER,
+            }),
+            Animated.timing(progress, {
+              toValue: 0,
+              duration: 110,
+              easing: Easing.out(Easing.ease),
+              useNativeDriver: USE_NATIVE_DRIVER,
+            }),
+          ]);
+    anim.start();
+    return () => {
+      anim.stop();
+    };
+  }, [mode, progress]);
+
+  if (mode === "pulse") {
+    const rotate = progress.interpolate({
+      inputRange: [0, 1],
+      outputRange: ["0deg", "360deg"],
+    });
+    return (
+      <Animated.View style={{ transform: [{ rotate }] }}>
+        <Icon name="Loader2" size={13} color={color} />
+      </Animated.View>
+    );
+  }
+
+  const bellRotate = progress.interpolate({
+    inputRange: [-1, 0, 1],
+    outputRange: ["-16deg", "0deg", "16deg"],
+  });
+  return (
+    <Animated.View style={{ transform: [{ rotate: bellRotate }] }}>
+      <Icon name="Bell" size={12} color={color} />
+    </Animated.View>
+  );
+}
+
+function RowStatusIndicator({
+  color,
+  opacity,
+  mode,
+  reduceMotion,
+}: {
+  readonly color: string;
+  readonly opacity: number;
+  readonly mode: DotAnimationMode;
+  readonly reduceMotion: boolean;
+}) {
+  if (mode === "static") {
+    return (
+      <View
+        style={{
+          width: 7,
+          height: 7,
+          borderRadius: 3.5,
+          backgroundColor: color,
+          opacity,
+        }}
+      />
+    );
+  }
+  if (reduceMotion) {
+    return (
+      <Icon
+        name={mode === "pulse" ? "Loader2" : "Bell"}
+        size={mode === "pulse" ? 13 : 12}
+        color={color}
+      />
+    );
+  }
+  return <AnimatedRowIndicator color={color} mode={mode} />;
 }
 
 function useRowHover() {
@@ -292,119 +441,9 @@ function useRowHover() {
   return { hovered, onHoverIn, onHoverOut };
 }
 
-function AnimatedRowIndicator({
-  color,
-  mode,
-}: {
-  readonly color: string;
-  readonly mode: Exclude<DotAnimationMode, "static">;
-}) {
-  const progress = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    progress.setValue(0);
-    const loop =
-      mode === "pulse"
-        ? Animated.loop(
-            Animated.timing(progress, {
-              toValue: 1,
-              duration: 1000,
-              easing: Easing.linear,
-              useNativeDriver: USE_NATIVE_DRIVER,
-            }),
-          )
-        : Animated.loop(
-            Animated.sequence([
-              Animated.timing(progress, {
-                toValue: 1,
-                duration: 110,
-                easing: Easing.inOut(Easing.ease),
-                useNativeDriver: USE_NATIVE_DRIVER,
-              }),
-              Animated.timing(progress, {
-                toValue: -1,
-                duration: 160,
-                easing: Easing.inOut(Easing.ease),
-                useNativeDriver: USE_NATIVE_DRIVER,
-              }),
-              Animated.timing(progress, {
-                toValue: 0.7,
-                duration: 140,
-                easing: Easing.inOut(Easing.ease),
-                useNativeDriver: USE_NATIVE_DRIVER,
-              }),
-              Animated.timing(progress, {
-                toValue: -0.5,
-                duration: 120,
-                easing: Easing.inOut(Easing.ease),
-                useNativeDriver: USE_NATIVE_DRIVER,
-              }),
-              Animated.timing(progress, {
-                toValue: 0,
-                duration: 110,
-                easing: Easing.out(Easing.ease),
-                useNativeDriver: USE_NATIVE_DRIVER,
-              }),
-              Animated.delay(1400),
-            ]),
-          );
-    loop.start();
-    return () => {
-      loop.stop();
-    };
-  }, [mode, progress]);
-
-  if (mode === "pulse") {
-    const rotate = progress.interpolate({
-      inputRange: [0, 1],
-      outputRange: ["0deg", "360deg"],
-    });
-    return (
-      <Animated.View style={{ transform: [{ rotate }] }}>
-        <Icon name="Loader2" size={13} color={color} />
-      </Animated.View>
-    );
-  }
-
-  const bellRotate = progress.interpolate({
-    inputRange: [-1, 0, 1],
-    outputRange: ["-16deg", "0deg", "16deg"],
-  });
-  return (
-    <Animated.View style={{ transform: [{ rotate: bellRotate }] }}>
-      <Icon name="Bell" size={12} color={color} />
-    </Animated.View>
-  );
-}
-
-function RowStatusIndicator({
-  color,
-  opacity,
-  mode,
-}: {
-  readonly color: string;
-  readonly opacity: number;
-  readonly mode: DotAnimationMode;
-}) {
-  if (mode === "static") {
-    return (
-      <View
-        style={{
-          width: 7,
-          height: 7,
-          borderRadius: 3.5,
-          backgroundColor: color,
-          opacity,
-        }}
-      />
-    );
-  }
-  return <AnimatedRowIndicator color={color} mode={mode} />;
-}
-
-function getAgentDotMode(kind: ClassifiedStatus): DotAnimationMode {
-  if (kind === "running") return "pulse";
-  if (kind === "attention") return "breathe";
+function getAgentDotMode(status: ClassifiedStatus): DotAnimationMode {
+  if (status === "running") return "pulse";
+  if (status === "attention") return "breathe";
   return "static";
 }
 
@@ -429,6 +468,26 @@ interface WorkspaceProjectMeta {
   readonly projectName: string;
 }
 
+interface AgentTopologyNode {
+  readonly ref: AgentRef;
+  readonly hostId: string;
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly isMain: boolean;
+  readonly status: ClassifiedStatus;
+  readonly isUrgent: boolean;
+  readonly isError: boolean;
+  readonly workspaceKey: string;
+}
+
+interface ResolvedMainline {
+  readonly ref: AgentRef;
+  readonly hostId: string;
+  readonly workspaceKey: string;
+  readonly effectiveStatus: ClassifiedStatus;
+  readonly effectiveError: boolean;
+}
+
 interface ProjectBucketData {
   readonly bucketKey: string;
   readonly hostId: string;
@@ -440,7 +499,8 @@ interface ProjectBucketData {
   readonly projectRef: ProjectRef | null;
   readonly pinned: boolean;
   readonly hasActive: boolean;
-  readonly agents: AgentRef[];
+  readonly hasCurrentAgent: boolean;
+  readonly mainlines: ResolvedMainline[];
 }
 
 type ActionMenuTarget =
@@ -455,8 +515,10 @@ type ActionMenuTarget =
     };
 
 interface AgentRowProps {
-  readonly reference: AgentRef;
+  readonly item: ResolvedMainline;
   readonly activeAgentKey: string | null;
+  readonly nowTs: number;
+  readonly reduceMotion: boolean;
   readonly navigation: PluginSidebarViewProps["navigation"];
   readonly theme: PluginSidebarViewProps["theme"];
   readonly subtitle?: string | null;
@@ -464,13 +526,20 @@ interface AgentRowProps {
 }
 
 function AgentRow({
-  reference,
+  item,
   activeAgentKey,
+  nowTs,
+  reduceMotion,
   navigation,
   theme,
   subtitle,
   onOpenMenu,
 }: AgentRowProps) {
+  const { reference, effectiveStatus, effectiveError } = {
+    reference: item.ref,
+    effectiveStatus: item.effectiveStatus,
+    effectiveError: item.effectiveError,
+  };
   const agent = useAgent(reference);
   const workspace = useWorkspace(agent?.workspace ?? "", (ws) => ({
     title: ws.title,
@@ -481,13 +550,12 @@ function AgentRow({
   if (!agent) return null;
 
   const isActive = activeAgentKey === reference.key;
-  const kind = classifyAgentStatus(agent);
-  const dotColor = getAgentStatusColor(agent, theme.colors);
-  const isMutedDot = kind === "closed" || kind === "idle";
+  const dotColor = getStatusColor(effectiveStatus, effectiveError, theme.colors);
+  const isMutedDot = effectiveStatus === "closed" || effectiveStatus === "idle";
   const rawTitle =
     agent.title?.trim() || workspace?.title?.trim() || workspace?.name || "未命名会话";
   const title = stripMainSuffix(rawTitle);
-  const timeText = formatCompactTime(agent.lastActivityAt);
+  const timeText = formatCompactTime(agent.lastActivityAt, nowTs);
 
   const openAgentMenu = () =>
     onOpenMenu({
@@ -517,7 +585,8 @@ function AgentRow({
           <RowStatusIndicator
             color={dotColor}
             opacity={isMutedDot ? 0.22 : 1}
-            mode={getAgentDotMode(kind)}
+            mode={getAgentDotMode(effectiveStatus)}
+            reduceMotion={reduceMotion}
           />
         </View>
 
@@ -528,7 +597,7 @@ function AgentRow({
               styles.agentTitle,
               {
                 color: theme.colors.foreground,
-                fontWeight: isActive || kind === "attention" ? "600" : "400",
+                fontWeight: isActive || effectiveStatus === "attention" ? "600" : "400",
               },
             ]}
           >
@@ -573,37 +642,36 @@ function AgentRow({
 }
 
 interface FlatAgentRowProps {
-  readonly reference: AgentRef;
+  readonly item: ResolvedMainline;
   readonly showHost: boolean;
   readonly hostLabel: string;
   readonly activeAgentKey: string | null;
+  readonly nowTs: number;
+  readonly reduceMotion: boolean;
   readonly navigation: PluginSidebarViewProps["navigation"];
   readonly theme: PluginSidebarViewProps["theme"];
   readonly onOpenMenu: (target: ActionMenuTarget) => void;
-  readonly formatProjectName: (projectId: string, projectName: string) => string;
 }
 
 function FlatAgentRow({
-  reference,
+  item,
   showHost,
   hostLabel,
   activeAgentKey,
+  nowTs,
+  reduceMotion,
   navigation,
   theme,
   onOpenMenu,
-  formatProjectName,
 }: FlatAgentRowProps) {
-  const agent = useAgent(reference);
+  const agent = useAgent(item.ref);
   const workspace = useWorkspace(agent?.workspace ?? "", (ws) => ({
-    projectId: ws.projectId,
     projectDisplayName: ws.projectDisplayName,
   }));
 
   if (!agent) return null;
 
-  const projectLabel = workspace
-    ? formatProjectName(workspace.projectId, workspace.projectDisplayName)
-    : "";
+  const projectLabel = workspace?.projectDisplayName ?? "";
   const subtitle = showHost
     ? projectLabel
       ? `${hostLabel} · ${projectLabel}`
@@ -612,8 +680,10 @@ function FlatAgentRow({
 
   return (
     <AgentRow
-      reference={reference}
+      item={item}
       activeAgentKey={activeAgentKey}
+      nowTs={nowTs}
+      reduceMotion={reduceMotion}
       navigation={navigation}
       theme={theme}
       subtitle={subtitle}
@@ -625,30 +695,20 @@ function FlatAgentRow({
 function HostChip({
   host,
   selected,
+  attentionCount,
+  runningCount,
+  reduceMotion,
   theme,
   onSelect,
 }: {
   readonly host: PluginHostSummary;
   readonly selected: boolean;
+  readonly attentionCount: number;
+  readonly runningCount: number;
+  readonly reduceMotion: boolean;
   readonly theme: PluginSidebarViewProps["theme"];
   readonly onSelect: () => void;
 }) {
-  const hostFilter = useMemo(() => [host.serverId], [host.serverId]);
-  const attentionCount = useAgents({
-    hosts: hostFilter,
-    where: (agent) =>
-      !agent.background &&
-      agent.parentAgent === null &&
-      classifyAgentStatus(agent) === "attention",
-  }).length;
-  const runningCount = useAgents({
-    hosts: hostFilter,
-    where: (agent) =>
-      !agent.background &&
-      agent.parentAgent === null &&
-      classifyAgentStatus(agent) === "running",
-  }).length;
-
   const dotColor =
     attentionCount > 0
       ? theme.colors.statusWarning
@@ -684,6 +744,7 @@ function HostChip({
           size={6}
           opacity={host.status === "online" ? 1 : 0.45}
           mode={dotMode}
+          reduceMotion={reduceMotion}
         />
       ) : null}
       <Text
@@ -709,6 +770,8 @@ interface ProjectSectionProps {
   readonly collapsed: boolean;
   readonly isFirstInSection?: boolean;
   readonly activeAgentKey: string | null;
+  readonly nowTs: number;
+  readonly reduceMotion: boolean;
   readonly navigation: PluginSidebarViewProps["navigation"];
   readonly theme: PluginSidebarViewProps["theme"];
   readonly onToggleCollapse: () => void;
@@ -721,6 +784,8 @@ function ProjectSection({
   collapsed,
   isFirstInSection = false,
   activeAgentKey,
+  nowTs,
+  reduceMotion,
   navigation,
   theme,
   onToggleCollapse,
@@ -817,7 +882,7 @@ function ProjectSection({
           ) : collapsed ? (
             <View style={styles.projectCollapseHint}>
               <Text style={[styles.collapsedCount, { color: theme.colors.foregroundMuted }]}>
-                {bucket.agents.length}
+                {bucket.mainlines.length}
               </Text>
               <Icon name="ChevronRight" size={12} color={theme.colors.foregroundMuted} />
             </View>
@@ -827,11 +892,13 @@ function ProjectSection({
 
       {!collapsed ? (
         <View style={styles.projectAgentsList}>
-          {bucket.agents.map((agentRef) => (
+          {bucket.mainlines.map((item) => (
             <AgentRow
-              key={agentRef.key}
-              reference={agentRef}
+              key={item.ref.key}
+              item={item}
               activeAgentKey={activeAgentKey}
+              nowTs={nowTs}
+              reduceMotion={reduceMotion}
               navigation={navigation}
               theme={theme}
               onOpenMenu={onOpenMenu}
@@ -850,8 +917,10 @@ export function HostSessionsSidebarView({
 }: PluginSidebarViewProps) {
   const hosts = useHosts();
   const paseo = usePaseo();
+  const toast = useToast();
   const prefs = useSettings(hubPreferences);
   const fetchProjectLabels = useRpc(getProjectLabels);
+  const reduceMotion = useReduceMotion();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [onlyActive, setOnlyActive] = useState(false);
@@ -860,21 +929,70 @@ export function HostSessionsSidebarView({
   const [actionMenu, setActionMenu] = useState<ActionMenuTarget | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [nowTs, setNowTs] = useState(() => Date.now());
+  const [optimisticPrefs, setOptimisticPrefs] = useState<HubPreferencesValues | null>(null);
 
-  const prefValues = prefs.status === "ready" ? prefs.values : DEFAULT_SIDEBAR_PREFS;
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const savingInFlightRef = useRef(false);
+  const queuedSaveValuesRef = useRef<HubPreferencesValues | null>(null);
 
-  const savePrefs = useCallback(
-    (patch: Partial<HubPreferencesValues>) => {
-      if (prefs.status !== "ready") return;
-      void prefs.save({ ...prefs.values, ...patch }, prefs.revision).catch(() => {});
-    },
-    [prefs],
-  );
+  // 每分钟刷新相对时间显示
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowTs(Date.now());
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     setConfirmArchive(false);
     setArchiving(false);
   }, [actionMenu]);
+
+  const prefValues =
+    optimisticPrefs ?? (prefs.status === "ready" ? prefs.values : DEFAULT_HUB_PREFERENCES);
+
+  const flushPrefsSave = useCallback(async (valuesToSave: HubPreferencesValues) => {
+    const currentPrefs = prefsRef.current;
+    if (currentPrefs.status !== "ready") return;
+    if (savingInFlightRef.current) {
+      queuedSaveValuesRef.current = valuesToSave;
+      return;
+    }
+
+    savingInFlightRef.current = true;
+    try {
+      const ok = await currentPrefs.save(valuesToSave, currentPrefs.revision);
+      if (!ok) {
+        setOptimisticPrefs(null);
+        toast.error("偏好保存失败，已恢复原设置");
+      }
+    } catch {
+      setOptimisticPrefs(null);
+      toast.error("偏好保存失败，已恢复原设置");
+    } finally {
+      savingInFlightRef.current = false;
+      const queued = queuedSaveValuesRef.current;
+      queuedSaveValuesRef.current = null;
+      if (queued) {
+        void flushPrefsSave(queued);
+      } else {
+        setOptimisticPrefs(null);
+      }
+    }
+  }, [toast]);
+
+  const savePrefs = useCallback(
+    (patch: Partial<HubPreferencesValues>) => {
+      if (prefsRef.current.status !== "ready") return;
+      const base = optimisticPrefs ?? prefsRef.current.values;
+      const next = { ...base, ...patch };
+      setOptimisticPrefs(next);
+      void flushPrefsSave(next);
+    },
+    [flushPrefsSave, optimisticPrefs],
+  );
 
   const { data: rpcProjectLabels } = useQuery({
     queryKey: ["session-hub", "project-labels"],
@@ -921,24 +1039,21 @@ export function HostSessionsSidebarView({
   }, [hosts, prefValues.sidebarSelectedHostId]);
 
   const isAllHosts = selectedHostId === ALL_HOSTS_ID;
-  const hostFilter = useMemo(
-    () => (isAllHosts ? undefined : [selectedHostId]),
-    [isAllHosts, selectedHostId],
+  const currentHost = useMemo(
+    () => (isAllHosts ? null : hosts.find((h) => h.serverId === selectedHostId) ?? null),
+    [hosts, isAllHosts, selectedHostId],
   );
 
   const sortMode: SidebarSortMode = prefValues.sidebarSortMode;
   const queryLower = searchQuery.trim().toLowerCase();
   const isSearching = queryLower.length > 0;
 
-  // 搜索时自动放宽范围或保持当前主机，若在单主机搜不到提供跨主机入口
-  const projectRefs = useProjects({ hosts: hostFilter });
+  // 工作区与项目元数据（全主机一次订阅）
+  const projectRefs = useProjects();
   const workspaceGroups = useWorkspaces({
-    hosts: hostFilter,
     where: (ws) => !ws.background,
-    groupBy: (ws) => ({
-      key: `${ws.hostId}\0${ws.project.key}\0${ws.projectId}\0${ws.projectDisplayName}`,
-      title: ws.projectDisplayName,
-    }),
+    groupBy: (ws) =>
+      `${ws.hostId}\0${ws.project.key}\0${ws.projectId}\0${ws.projectDisplayName}`,
   });
 
   const projectRefByKey = useMemo(() => {
@@ -959,39 +1074,32 @@ export function HostSessionsSidebarView({
           hostId,
           projectKey,
           projectId,
-          projectName: projectName || group.title || "未命名项目",
+          projectName: projectName || "未命名项目",
         });
       }
     }
     return map;
   }, [workspaceGroups]);
 
-  const runningRefs = useAgents({
-    hosts: hostFilter,
-    where: (agent) =>
-      !agent.background &&
-      agent.parentAgent === null &&
-      classifyAgentStatus(agent) === "running",
+  // 单次 useAgents 订阅全部非 background 会话并保留 lastActivityAt 降序
+  const groupedRawAgents = useAgents({
+    where: (agent) => !agent.background,
+    orderBy: ["lastActivityAt", "desc"],
+    groupBy: (agent) => {
+      const isMain = isMainAgentSnapshot(agent) ? "1" : "0";
+      const status = classifyAgentStatus(agent);
+      const isUrgent = isUrgentAgentSnapshot(agent) ? "1" : "0";
+      const isError =
+        agent.status === "error" || agent.attentionReason === "error" ? "1" : "0";
+      const parentId = getParentAgentId(agent) ?? "";
+      return `${agent.hostId}\0${agent.id}\0${parentId}\0${isMain}\0${status}\0${isUrgent}\0${isError}\0${agent.workspace.key}`;
+    },
   });
 
-  const attentionRefs = useAgents({
-    hosts: hostFilter,
-    where: (agent) =>
-      !agent.background &&
-      agent.parentAgent === null &&
-      classifyAgentStatus(agent) === "attention",
-  });
-
-  const activeKeySet = useMemo(() => {
-    const set = new Set<string>();
-    for (const ref of attentionRefs) set.add(ref.key);
-    for (const ref of runningRefs) set.add(ref.key);
-    return set;
-  }, [attentionRefs, runningRefs]);
-
-  const matchesSearch = useCallback(
-    (agent: PluginAgentSnapshot): boolean => {
-      if (!queryLower) return true;
+  // 搜索匹配集合：仅当用户输入搜索词时执行过滤
+  const searchMatchedKeys = useAgents({
+    where: (agent) => {
+      if (!queryLower || agent.background) return false;
       const hostLabel = (hostLabelMap.get(agent.hostId) ?? "").toLowerCase();
       if (hostLabel.includes(queryLower)) return true;
       const meta = workspaceMetaByKey.get(agent.workspace.key);
@@ -1004,35 +1112,158 @@ export function HostSessionsSidebarView({
         cwd.includes(queryLower)
       );
     },
-    [getProjectSearchText, hostLabelMap, queryLower, workspaceMetaByKey],
-  );
-
-  const flatAgentRefs = useAgents({
-    hosts: hostFilter,
-    where: (agent) => {
-      if (agent.background || agent.parentAgent !== null) return false;
-      if (onlyActive) {
-        const kind = classifyAgentStatus(agent);
-        if (kind !== "attention" && kind !== "running") return false;
-      }
-      return matchesSearch(agent);
-    },
-    orderBy: ["lastActivityAt", "desc"],
   });
 
-  const groupedByWorkspace = useAgents({
-    hosts: hostFilter,
-    where: (agent) => {
-      if (agent.background || agent.parentAgent !== null) return false;
-      if (onlyActive) {
-        const kind = classifyAgentStatus(agent);
-        if (kind !== "attention" && kind !== "running") return false;
+  const searchKeySet = useMemo(() => {
+    if (!isSearching) return null;
+    const set = new Set<string>();
+    for (const ref of searchMatchedKeys) {
+      set.add(ref.key);
+    }
+    return set;
+  }, [isSearching, searchMatchedKeys]);
+
+  // 根据 data-loader.ts 完全一致的规则：解析主线 + 子会话 permission/error/running 冒泡
+  const {
+    hostStatsMap,
+    scopedMainlines,
+    attentionCount,
+    runningCount,
+  } = useMemo(() => {
+    const nodes: AgentTopologyNode[] = [];
+    const byKey = new Map<string, AgentTopologyNode>();
+
+    for (const group of groupedRawAgents) {
+      const ref = group.items[0];
+      if (!ref) continue;
+      const [
+        hostId = "",
+        id = "",
+        parentIdRaw = "",
+        isMainFlag = "0",
+        statusRaw = "idle",
+        isUrgentFlag = "0",
+        isErrorFlag = "0",
+        workspaceKey = "",
+      ] = group.key.split("\0");
+      const node: AgentTopologyNode = {
+        ref,
+        hostId,
+        id,
+        parentId: parentIdRaw || null,
+        isMain: isMainFlag === "1",
+        status: statusRaw as ClassifiedStatus,
+        isUrgent: isUrgentFlag === "1",
+        isError: isErrorFlag === "1",
+        workspaceKey,
+      };
+      nodes.push(node);
+      byKey.set(`${hostId}:${id}`, node);
+    }
+
+    const resolveRootKey = (node: AgentTopologyNode): string => {
+      const selfKey = `${node.hostId}:${node.id}`;
+      if (node.isMain || !node.parentId) return selfKey;
+
+      const visited = new Set<string>([selfKey]);
+      let current = node;
+      for (let depth = 0; depth < MAX_PARENT_DEPTH; depth += 1) {
+        if (!current.parentId) break;
+        const parentKey = `${current.hostId}:${current.parentId}`;
+        if (visited.has(parentKey)) break;
+        const parent = byKey.get(parentKey);
+        if (!parent) break;
+        visited.add(parentKey);
+        if (parent.isMain) return parentKey;
+        current = parent;
       }
-      return matchesSearch(agent);
-    },
-    orderBy: ["lastActivityAt", "desc"],
-    groupBy: (agent) => agent.workspace.key,
-  });
+      return `${current.hostId}:${current.id}`;
+    };
+
+    const roots: AgentTopologyNode[] = [];
+    const childrenByRoot = new Map<string, AgentTopologyNode[]>();
+
+    for (const node of nodes) {
+      const selfKey = `${node.hostId}:${node.id}`;
+      const rootKey = resolveRootKey(node);
+      if (rootKey === selfKey) {
+        roots.push(node);
+      } else {
+        const list = childrenByRoot.get(rootKey) ?? [];
+        list.push(node);
+        childrenByRoot.set(rootKey, list);
+      }
+    }
+
+    const statsByHost = new Map<string, { attention: number; running: number }>();
+    const mainlines: ResolvedMainline[] = [];
+    let scopedAttention = 0;
+    let scopedRunning = 0;
+
+    for (const root of roots) {
+      const rootKey = `${root.hostId}:${root.id}`;
+      const children = childrenByRoot.get(rootKey) ?? [];
+
+      let childRunning = false;
+      let urgentChild: AgentTopologyNode | null = null;
+      for (const child of children) {
+        if (child.status === "running") childRunning = true;
+        if (child.isUrgent && !urgentChild) urgentChild = child;
+      }
+
+      let effectiveStatus: ClassifiedStatus = root.status;
+      let effectiveError = root.isError;
+      if (root.isUrgent) {
+        effectiveStatus = "attention";
+        effectiveError = root.isError;
+      } else if (urgentChild) {
+        effectiveStatus = "attention";
+        effectiveError = urgentChild.isError;
+      } else if (root.status === "attention") {
+        effectiveStatus = "attention";
+      } else if (root.status === "running" || childRunning) {
+        effectiveStatus = "running";
+        effectiveError = false;
+      }
+
+      // 统计每台主机的小红点/绿点
+      const hostStat = statsByHost.get(root.hostId) ?? { attention: 0, running: 0 };
+      if (effectiveStatus === "attention") hostStat.attention += 1;
+      else if (effectiveStatus === "running") hostStat.running += 1;
+      statsByHost.set(root.hostId, hostStat);
+
+      // 当前选中主机过滤
+      if (!isAllHosts && root.hostId !== selectedHostId) continue;
+
+      if (effectiveStatus === "attention") scopedAttention += 1;
+      else if (effectiveStatus === "running") scopedRunning += 1;
+
+      if (onlyActive && effectiveStatus !== "attention" && effectiveStatus !== "running") {
+        continue;
+      }
+
+      if (searchKeySet) {
+        const selfMatch = searchKeySet.has(root.ref.key);
+        const childMatch = children.some((c) => searchKeySet.has(c.ref.key));
+        if (!selfMatch && !childMatch) continue;
+      }
+
+      mainlines.push({
+        ref: root.ref,
+        hostId: root.hostId,
+        workspaceKey: root.workspaceKey,
+        effectiveStatus,
+        effectiveError,
+      });
+    }
+
+    return {
+      hostStatsMap: statsByHost,
+      scopedMainlines: mainlines,
+      attentionCount: scopedAttention,
+      runningCount: scopedRunning,
+    };
+  }, [groupedRawAgents, isAllHosts, onlyActive, searchKeySet, selectedHostId]);
 
   const pinnedSet = useMemo(() => new Set(prefValues.pinnedProjects), [prefValues.pinnedProjects]);
   const collapsedProjects = useMemo(
@@ -1040,20 +1271,42 @@ export function HostSessionsSidebarView({
     [prefValues.sidebarCollapsedProjects],
   );
 
-  const { pinnedBuckets, recentBuckets, olderBuckets } = useMemo(() => {
-    const map = new Map<string, ProjectBucketData>();
+  const activeAgentKey = active.agent?.key ?? null;
 
-    for (const wsGroup of groupedByWorkspace) {
-      const meta = workspaceMetaByKey.get(wsGroup.key);
-      const hostId = meta?.hostId ?? wsGroup.items[0]?.hostId ?? "";
-      const projectKey = meta?.projectKey ?? `orphan:${wsGroup.key}`;
+  const { pinnedBuckets, recentBuckets, olderBuckets } = useMemo(() => {
+    if (sortMode !== "grouped") {
+      return { pinnedBuckets: [], recentBuckets: [], olderBuckets: [] };
+    }
+
+    const map = new Map<
+      string,
+      {
+        readonly bucketKey: string;
+        readonly hostId: string;
+        readonly hostLabel: string;
+        readonly projectKey: string;
+        readonly projectId: string;
+        readonly projectName: string;
+        readonly displayName: string;
+        readonly projectRef: ProjectRef | null;
+        readonly pinned: boolean;
+        hasActive: boolean;
+        hasCurrentAgent: boolean;
+        readonly mainlines: ResolvedMainline[];
+      }
+    >();
+
+    for (const item of scopedMainlines) {
+      const meta = workspaceMetaByKey.get(item.workspaceKey);
+      const hostId = meta?.hostId ?? item.hostId;
+      const projectKey = meta?.projectKey ?? `orphan:${item.workspaceKey}`;
       const projectId = meta?.projectId ?? "";
       const projectName = meta?.projectName ?? "其他工作区";
-      const bucketKey = `${hostId}::${projectName}`;
+      const bucketKey = meta ? `${hostId}::${projectName}` : `${hostId}::${projectKey}`;
 
       let bucket = map.get(projectKey);
       if (!bucket) {
-        const pinned = pinnedSet.has(bucketKey) || pinnedSet.has(projectName);
+        const pinned = pinnedSet.has(bucketKey) || (meta ? pinnedSet.has(projectName) : false);
         bucket = {
           bucketKey,
           hostId,
@@ -1065,17 +1318,18 @@ export function HostSessionsSidebarView({
           projectRef: projectRefByKey.get(projectKey) ?? null,
           pinned,
           hasActive: false,
-          agents: [],
+          hasCurrentAgent: false,
+          mainlines: [],
         };
         map.set(projectKey, bucket);
       }
 
-      for (const ref of wsGroup.items) {
-        bucket.agents.push(ref);
-        if (activeKeySet.has(ref.key)) {
-          bucket = { ...bucket, hasActive: true };
-          map.set(projectKey, bucket);
-        }
+      bucket.mainlines.push(item);
+      if (item.effectiveStatus === "attention" || item.effectiveStatus === "running") {
+        bucket.hasActive = true;
+      }
+      if (activeAgentKey && item.ref.key === activeAgentKey) {
+        bucket.hasCurrentAgent = true;
       }
     }
 
@@ -1086,7 +1340,6 @@ export function HostSessionsSidebarView({
       else regularList.push(bucket);
     }
 
-    // 筛选或搜索状态下全部作为活跃列表直出，不折叠进「更早的项目」
     if (isSearching || onlyActive) {
       return { pinnedBuckets: pinnedList, recentBuckets: regularList, olderBuckets: [] };
     }
@@ -1094,7 +1347,7 @@ export function HostSessionsSidebarView({
     const recent: ProjectBucketData[] = [];
     const older: ProjectBucketData[] = [];
     for (const bucket of regularList) {
-      if (bucket.hasActive || recent.length < RECENT_PROJECT_LIMIT) {
+      if (bucket.hasActive || bucket.hasCurrentAgent || recent.length < RECENT_PROJECT_LIMIT) {
         recent.push(bucket);
       } else {
         older.push(bucket);
@@ -1103,13 +1356,14 @@ export function HostSessionsSidebarView({
 
     return { pinnedBuckets: pinnedList, recentBuckets: recent, olderBuckets: older };
   }, [
-    activeKeySet,
-    groupedByWorkspace,
+    activeAgentKey,
     hostLabelMap,
     isSearching,
     onlyActive,
     pinnedSet,
     projectRefByKey,
+    scopedMainlines,
+    sortMode,
     workspaceMetaByKey,
   ]);
 
@@ -1146,19 +1400,30 @@ export function HostSessionsSidebarView({
       setActionMenu(null);
     } catch {
       setConfirmArchive(false);
+      toast.error("归档会话失败，请重试");
     } finally {
       setArchiving(false);
     }
-  }, [actionMenu, archiving, confirmArchive, paseo]);
+  }, [actionMenu, archiving, confirmArchive, paseo, toast]);
 
-  const activeAgentKey = active.agent?.key ?? null;
-  const activeCount = attentionRefs.length + runningRefs.length;
+  const activeCount = attentionCount + runningCount;
   const hasAnyProjects =
     pinnedBuckets.length > 0 || recentBuckets.length > 0 || olderBuckets.length > 0;
 
+  const emptyMessage = useMemo(() => {
+    if (isSearching || onlyActive) return "没有匹配的会话";
+    if (currentHost && currentHost.status !== "online") {
+      return currentHost.status === "connecting"
+        ? `正在连接主机「${currentHost.label}」...`
+        : `主机「${currentHost.label}」当前离线`;
+    }
+    if (prefs.status === "loading") return "正在加载会话...";
+    return "当前主机暂无活跃会话";
+  }, [currentHost, isSearching, onlyActive, prefs.status]);
+
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.surface0 }]}>
-      {/* 1. 顶部区：平铺主机切换 + 搜索与视图选项 */}
+      {/* 1. 顶部区：平铺主机切换 + 搜索与视图选项 + 轻量活跃条 */}
       <View style={[styles.topArea, { borderBottomColor: theme.colors.border }]}>
         {sortedHosts.length > 1 ? (
           <View style={styles.hostChipsWrap}>
@@ -1191,15 +1456,21 @@ export function HostSessionsSidebarView({
               </Text>
             </Pressable>
 
-            {sortedHosts.map((host) => (
-              <HostChip
-                key={host.serverId}
-                host={host}
-                selected={selectedHostId === host.serverId}
-                theme={theme}
-                onSelect={() => savePrefs({ sidebarSelectedHostId: host.serverId })}
-              />
-            ))}
+            {sortedHosts.map((host) => {
+              const st = hostStatsMap.get(host.serverId);
+              return (
+                <HostChip
+                  key={host.serverId}
+                  host={host}
+                  selected={selectedHostId === host.serverId}
+                  attentionCount={st?.attention ?? 0}
+                  runningCount={st?.running ?? 0}
+                  reduceMotion={reduceMotion}
+                  theme={theme}
+                  onSelect={() => savePrefs({ sidebarSelectedHostId: host.serverId })}
+                />
+              );
+            })}
           </View>
         ) : null}
 
@@ -1248,23 +1519,33 @@ export function HostSessionsSidebarView({
             />
           </Pressable>
         </View>
-        {/* 轻量活跃提示条：收进 topArea 内部，消除双分割线 */}
+
         {activeCount > 0 || onlyActive ? (
           <View style={styles.activeStrip}>
             <View style={styles.activeStripCounts}>
-              {attentionRefs.length > 0 ? (
+              {attentionCount > 0 ? (
                 <View style={styles.activeItem}>
-                  <StatusDot color={theme.colors.statusWarning} size={6} mode="breathe" />
+                  <StatusDot
+                    color={theme.colors.statusWarning}
+                    size={6}
+                    mode="breathe"
+                    reduceMotion={reduceMotion}
+                  />
                   <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
-                    {attentionRefs.length} 需处理
+                    {attentionCount} 需处理
                   </Text>
                 </View>
               ) : null}
-              {runningRefs.length > 0 ? (
+              {runningCount > 0 ? (
                 <View style={styles.activeItem}>
-                  <StatusDot color={theme.colors.statusSuccess} size={6} mode="pulse" />
+                  <StatusDot
+                    color={theme.colors.statusSuccess}
+                    size={6}
+                    mode="pulse"
+                    reduceMotion={reduceMotion}
+                  />
                   <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
-                    {runningRefs.length} 运行中
+                    {runningCount} 运行中
                   </Text>
                 </View>
               ) : null}
@@ -1301,13 +1582,13 @@ export function HostSessionsSidebarView({
         ) : null}
       </View>
 
-      {/* 2. 渐进分层主体：置顶项目 → 最近活跃项目 → 更早的项目（折叠） */}
+      {/* 2. 渐进分层主体：已置顶 → 最近活跃 → 更早的项目（折叠） */}
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         {sortMode === "grouped" ? (
           !hasAnyProjects ? (
             <View style={styles.emptyWrap}>
               <Text style={[styles.emptyHint, { color: theme.colors.foregroundMuted }]}>
-                {isSearching || onlyActive ? "没有匹配的会话" : "当前主机暂无活跃会话"}
+                {emptyMessage}
               </Text>
               {isSearching && !isAllHosts ? (
                 <Pressable
@@ -1332,9 +1613,16 @@ export function HostSessionsSidebarView({
                       key={bucket.projectKey}
                       bucket={bucket}
                       showHostTag={isAllHosts}
-                      collapsed={!isSearching && !onlyActive && collapsedProjects.has(`${bucket.hostId}::${bucket.projectKey}`)}
+                      collapsed={
+                        !isSearching &&
+                        !onlyActive &&
+                        !bucket.hasCurrentAgent &&
+                        collapsedProjects.has(`${bucket.hostId}::${bucket.projectKey}`)
+                      }
                       isFirstInSection={idx === 0}
                       activeAgentKey={activeAgentKey}
+                      nowTs={nowTs}
+                      reduceMotion={reduceMotion}
                       navigation={navigation}
                       theme={theme}
                       onToggleCollapse={() =>
@@ -1363,11 +1651,18 @@ export function HostSessionsSidebarView({
                       key={bucket.projectKey}
                       bucket={bucket}
                       showHostTag={isAllHosts}
-                      collapsed={!isSearching && !onlyActive && collapsedProjects.has(`${bucket.hostId}::${bucket.projectKey}`)}
+                      collapsed={
+                        !isSearching &&
+                        !onlyActive &&
+                        !bucket.hasCurrentAgent &&
+                        collapsedProjects.has(`${bucket.hostId}::${bucket.projectKey}`)
+                      }
                       isFirstInSection={
                         idx === 0 && (pinnedBuckets.length > 0 || olderBuckets.length > 0)
                       }
                       activeAgentKey={activeAgentKey}
+                      nowTs={nowTs}
+                      reduceMotion={reduceMotion}
                       navigation={navigation}
                       theme={theme}
                       onToggleCollapse={() =>
@@ -1410,8 +1705,13 @@ export function HostSessionsSidebarView({
                           key={bucket.projectKey}
                           bucket={bucket}
                           showHostTag={isAllHosts}
-                          collapsed={collapsedProjects.has(`${bucket.hostId}::${bucket.projectKey}`)}
+                          collapsed={
+                            !bucket.hasCurrentAgent &&
+                            collapsedProjects.has(`${bucket.hostId}::${bucket.projectKey}`)
+                          }
                           activeAgentKey={activeAgentKey}
+                          nowTs={nowTs}
+                          reduceMotion={reduceMotion}
                           navigation={navigation}
                           theme={theme}
                           onToggleCollapse={() =>
@@ -1425,25 +1725,26 @@ export function HostSessionsSidebarView({
               ) : null}
             </View>
           )
-        ) : flatAgentRefs.length === 0 ? (
+        ) : scopedMainlines.length === 0 ? (
           <View style={styles.emptyWrap}>
             <Text style={[styles.emptyHint, { color: theme.colors.foregroundMuted }]}>
-              {isSearching || onlyActive ? "没有匹配的会话" : "当前主机暂无活跃会话"}
+              {emptyMessage}
             </Text>
           </View>
         ) : (
           <View style={styles.flatList}>
-            {flatAgentRefs.map((ref) => (
+            {scopedMainlines.map((item) => (
               <FlatAgentRow
-                key={ref.key}
-                reference={ref}
+                key={item.ref.key}
+                item={item}
                 showHost={isAllHosts}
-                hostLabel={hostLabelMap.get(ref.hostId) ?? ref.hostId}
+                hostLabel={hostLabelMap.get(item.hostId) ?? item.hostId}
                 activeAgentKey={activeAgentKey}
+                nowTs={nowTs}
+                reduceMotion={reduceMotion}
                 navigation={navigation}
                 theme={theme}
                 onOpenMenu={setActionMenu}
-                formatProjectName={(_projectId, projectName) => projectName}
               />
             ))}
           </View>
@@ -1537,7 +1838,7 @@ export function HostSessionsSidebarView({
         </Pressable>
       </Modal>
 
-      {/* 覆盖浮层 3：行级操作菜单（会话/项目共用） */}
+      {/* 覆盖浮层 2：行级操作菜单（会话/项目共用） */}
       <Modal
         transparent
         visible={actionMenu !== null}
@@ -1686,11 +1987,6 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 6,
   },
-  hostChipDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
   hostChipText: {
     fontSize: 12,
     lineHeight: 16,
@@ -1737,11 +2033,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-  },
-  tinyDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
   },
   activeText: {
     fontSize: 11,
@@ -1862,11 +2153,6 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     gap: 8,
   },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
   agentTextWrap: {
     flex: 1,
     minWidth: 0,
@@ -1974,21 +2260,9 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     gap: 8,
   },
-  hostMenuDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
   popoverRowTitle: {
     flex: 1,
     fontSize: 13,
-  },
-  popoverBadge: {
-    fontSize: 11,
-    fontWeight: "500",
-  },
-  popoverCount: {
-    fontSize: 12,
   },
   optionRow: {
     flexDirection: "row",

@@ -5,7 +5,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ALL_HOSTS_ID } from "../shared/constants";
 import { getProjectLabels } from "../shared/contracts";
-import { hubPreferences, type HubPreferencesValues } from "../shared/settings";
+import {
+  DEFAULT_HUB_PREFERENCES,
+  hubPreferences,
+  type HubPreferencesValues,
+} from "../shared/settings";
 import type {
   FilterTab,
   MainlineEntry,
@@ -41,24 +45,9 @@ interface HubPrefsState {
   readonly savePatch: (patch: Partial<HubPreferencesValues>) => void;
 }
 
-const DEFAULT_PREF_VALUES: HubPreferencesValues = {
-  selectedHostId: null,
-  onlyMain: true,
-  sortMode: "grouped",
-  projectAliases: {},
-  pinnedProjects: [],
-  selectedProject: null,
-  sidebarCollapsedHosts: [],
-  sidebarCollapsedProjects: [],
-  sidebarFocusCollapsed: false,
-  sidebarSelectedHostId: null,
-  sidebarSortMode: "grouped",
-  sidebarOnlyMain: true,
-};
-
 const UNPERSISTED_PREFS: HubPrefsState = {
   ready: true,
-  values: DEFAULT_PREF_VALUES,
+  values: DEFAULT_HUB_PREFERENCES,
   savePatch: () => {},
 };
 
@@ -67,7 +56,7 @@ const useHubPrefs: () => HubPrefsState =
     ? () => {
         const prefs = (pluginClient as unknown as { useSettings: typeof pluginClient.useSettings })
           .useSettings(hubPreferences);
-        const values = prefs.status === "ready" ? prefs.values : DEFAULT_PREF_VALUES;
+        const values = prefs.status === "ready" ? prefs.values : DEFAULT_HUB_PREFERENCES;
         return {
           ready: prefs.status !== "loading",
           values,
