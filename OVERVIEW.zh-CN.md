@@ -1,6 +1,6 @@
 Paseo 原生侧边栏只列工作区，会话藏在工作区里面。想找某个会话，记不清它在哪个工作区，就只能一个个点开翻。
 
-Better Sidebar 把会话按项目直接列在侧边栏：
+Session Sidebar 把会话按项目直接列在侧边栏：
 
 - 会话就在眼前，点一下直接打开；也能按会话标题、项目名搜索。
 - 会话派出去的子会话，都收进原来那一行，列表不会越积越长。
@@ -12,7 +12,7 @@ Better Sidebar 把会话按项目直接列在侧边栏：
 
 ## 设置
 
-需要 Paseo 0.20.0 或更高版本，支持桌面端、网页端、iOS 和 Android。安装后打开 Settings > Sidebar > Sidebar view，选择 Better Sidebar。这个选择按设备保存。
+需要 Paseo 0.20.0 或更高版本，支持桌面端、网页端、iOS 和 Android。安装后打开 Settings > Sidebar > Sidebar view，选择 Session Sidebar。这个选择按设备保存。
 
 ## 功能
 

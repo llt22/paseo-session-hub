@@ -2,7 +2,7 @@ import { defineTranslations } from "@getpaseo/plugin/client";
 
 const en = {
   view: {
-    title: "Better Sidebar",
+    title: "Session Sidebar",
     description: "Sessions listed by project; sub-agents fold into their mainline",
   },
   hosts: {
@@ -114,7 +114,7 @@ const en = {
 
 const zhCN = {
   view: {
-    title: "Better Sidebar",
+    title: "Session Sidebar",
     description: "会话按项目直接列出，子会话收进所属主线",
   },
   hosts: {

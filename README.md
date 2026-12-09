@@ -1,15 +1,15 @@
-# Better Sidebar
+# Session Sidebar
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Paseo](https://img.shields.io/badge/Paseo-%3E%3D0.20.0-6366F1.svg)](https://paseo.sh)
 
 English | [简体中文](README.zh-CN.md)
 
-![Better Sidebar](assets/screenshot-en.png)
+![Session Sidebar](assets/screenshot-en.png)
 
 [Paseo](https://paseo.sh)'s native sidebar lists workspaces, with your sessions tucked inside them. If you can't remember which workspace a session is in, you have to open them one by one to find it.
 
-Better Sidebar lists your sessions directly in the sidebar, grouped by project:
+Session Sidebar lists your sessions directly in the sidebar, grouped by project:
 
 - Open any session in one click, without digging through workspaces, or search by session title or project name.
 - Sub-agents fold into the session that started them, so the list stays short as work branches out.
@@ -61,7 +61,7 @@ paseo plugin install https://github.com/llt22/paseo-session-hub.git
 ```
 
 1. Requires Paseo `>= 0.20.0`.
-2. Open **Settings → Sidebar → Sidebar view** and choose **Better Sidebar**. The choice is per device, so pick it once on desktop and once on mobile.
+2. Open **Settings → Sidebar → Sidebar view** and choose **Session Sidebar**. The choice is per device, so pick it once on desktop and once on mobile.
 
 ## Privacy and limits
 

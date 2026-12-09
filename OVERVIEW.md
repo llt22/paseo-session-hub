@@ -1,6 +1,6 @@
 Paseo's native sidebar lists workspaces, with your sessions tucked inside them. If you can't remember which workspace a session is in, you have to open them one by one to find it.
 
-Better Sidebar lists your sessions directly in the sidebar, grouped by project:
+Session Sidebar lists your sessions directly in the sidebar, grouped by project:
 
 - Open any session in one click, without digging through workspaces, or search by session title or project name.
 - Sub-agents fold into the session that started them, so the list stays short as work branches out.
@@ -12,7 +12,7 @@ Each row in the list is called a mainline, and sub-agents are folded under it. A
 
 ## Setup
 
-Requires Paseo 0.20.0 or later on desktop, web, iOS, or Android. After installing, open Settings > Sidebar > Sidebar view and choose Better Sidebar. The choice is saved per device.
+Requires Paseo 0.20.0 or later on desktop, web, iOS, or Android. After installing, open Settings > Sidebar > Sidebar view and choose Session Sidebar. The choice is saved per device.
 
 ## Capabilities
 
