@@ -3,7 +3,7 @@ import { defineTranslations } from "@getpaseo/plugin/client";
 const en = {
   view: {
     title: "Better Sidebar",
-    description: "Mainline sessions only, grouped by recently active project, opening native session pages",
+    description: "One row per line of work; sub-agents fold into their mainline",
   },
   hosts: {
     all: "All",
@@ -115,7 +115,7 @@ const en = {
 const zhCN = {
   view: {
     title: "Better Sidebar",
-    description: "只显示主线会话，按最近活跃的项目分组，直达原生会话页",
+    description: "一件事只占一行，子会话收进所属主线",
   },
   hosts: {
     all: "全部",

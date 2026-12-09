@@ -9,7 +9,9 @@
     "shared/",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
-    "README.md"
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit"
@@ -22,5 +24,5 @@
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
   },
-  "description": "A calm sidebar view that shows only your mainline Paseo sessions, grouped by recently active project."
+  "description": "One row per line of work: a Paseo sidebar view that folds sub-agents into their mainline and shows who needs you."
 }

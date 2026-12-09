@@ -1,14 +1,14 @@
 {
   "id": "session-hub",
   "name": "Better Sidebar",
-  "description": "A calm sidebar view that shows only your mainline sessions, grouped by recently active project.",
+  "description": "One row per line of work. Folds sub-agents into their mainline and shows at a glance what needs you.",
   "requirements": {
     "paseo": ">=0.20.0"
   },
   "translations": {
     "zh-CN": {
       "name": "Better Sidebar",
-      "description": "只显示主线会话的侧边栏视图，按最近活跃的项目分组。"
+      "description": "一件事只占一行：子会话收进所属主线，一眼看出哪里在等你。"
     }
   }
 }
