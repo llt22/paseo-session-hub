@@ -51,6 +51,9 @@ function isDarkSurface(color: string): boolean {
   return (0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b) / 255 < 0.5;
 }
 
+/** 小状态图标与文字的间距。 */
+const ICON_TEXT_GAP = 2;
+
 export interface SidebarPalette {
   readonly isDark: boolean;
   readonly foreground: string;
@@ -317,7 +320,7 @@ function buildStyles(p: SidebarPalette, m: SidebarMetrics) {
     workspaceLabelRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 8,
+      gap: ICON_TEXT_GAP,
       minHeight: m.compact ? 36 : 26,
       paddingLeft: 8,
       paddingRight: 12,
@@ -325,7 +328,7 @@ function buildStyles(p: SidebarPalette, m: SidebarMetrics) {
       borderRadius: 8,
     },
     /** 工作区下的会话行缩进到工作区名文字的起点，形成「项目 › 工作区 › 会话」三层。 */
-    workspaceRows: { paddingLeft: m.statusSlotWidth + 8 },
+    workspaceRows: { paddingLeft: m.statusSlotWidth + ICON_TEXT_GAP },
     workspaceLabel: { flexShrink: 1, fontSize: 12, lineHeight: 16, fontWeight: "500", color: p.muted },
     agentRow: {
       minHeight: m.rowMinHeight,
@@ -336,7 +339,8 @@ function buildStyles(p: SidebarPalette, m: SidebarMetrics) {
       borderRadius: 8,
       gap: 4,
     },
-    agentMain: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+    // 状态图标（12–13px）比槽位（16px）窄，自带留白，所以图标到文字的间距比项目色块那行小。
+    agentMain: { flexDirection: "row", alignItems: "flex-start", gap: ICON_TEXT_GAP },
     agentContent: { flex: 1, minWidth: 0, gap: 4 },
     titleLine: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
     agentTitle: {
