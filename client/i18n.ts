@@ -35,6 +35,7 @@ const en = {
   },
   workspace: {
     default: "Default",
+    a11y: "Workspace {{name}}",
   },
   project: {
     unnamed: "Untitled project",
@@ -144,6 +145,7 @@ const zhCN = {
   },
   workspace: {
     default: "默认",
+    a11y: "工作区 {{name}}",
   },
   project: {
     unnamed: "未命名项目",

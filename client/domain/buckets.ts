@@ -19,6 +19,8 @@ export interface WorkspaceProjectMeta {
   /** 工作区显示名；null 表示默认工作区（main/master 或与项目同名）。 */
   readonly workspaceLabel: string | null;
   readonly isWorktree: boolean;
+  /** 原生侧边栏的工作区类型图标：本地 checkout 用 Monitor，worktree 用 FolderGit2，其余用 Folder。 */
+  readonly icon: string;
 }
 
 /** 项目内一个工作区分组：只在项目的主线分布在多个工作区时出现。 */
@@ -27,6 +29,7 @@ export interface WorkspaceGroup {
   /** null 表示默认工作区。 */
   readonly label: string | null;
   readonly isWorktree: boolean;
+  readonly icon: string;
   readonly mainlines: readonly Mainline[];
 }
 
@@ -46,7 +49,7 @@ export interface ProjectBucket {
   readonly topIsError: boolean;
   readonly mainlines: readonly Mainline[];
   /** 主线来自多个工作区时，每个工作区的标签；只有一个工作区时为 null（不显示分组）。 */
-  readonly workspaces: ReadonlyMap<string, Pick<WorkspaceGroup, "label" | "isWorktree">> | null;
+  readonly workspaces: ReadonlyMap<string, Pick<WorkspaceGroup, "label" | "isWorktree" | "icon">> | null;
 }
 
 export interface BucketTiers {
@@ -74,7 +77,20 @@ export function workspaceGroupKey(ws: {
 
 export function decodeWorkspaceGroupKey(key: string): WorkspaceProjectMeta {
   const [hostId = "", projectKey = "", projectName = "", kind = "", label = ""] = key.split(GROUP_SEP);
-  return { hostId, projectKey, projectName, workspaceLabel: label || null, isWorktree: kind === "worktree" };
+  return {
+    hostId,
+    projectKey,
+    projectName,
+    workspaceLabel: label || null,
+    isWorktree: kind === "worktree",
+    icon: workspaceIcon(kind),
+  };
+}
+
+function workspaceIcon(kind: string): string {
+  if (kind === "worktree") return "FolderGit2";
+  if (kind === "local_checkout") return "Monitor";
+  return "Folder";
 }
 
 /**
@@ -83,7 +99,7 @@ export function decodeWorkspaceGroupKey(key: string): WorkspaceProjectMeta {
  */
 export function groupByWorkspace(
   rows: readonly Mainline[],
-  workspaces: ReadonlyMap<string, Pick<WorkspaceGroup, "label" | "isWorktree">>,
+  workspaces: ReadonlyMap<string, Pick<WorkspaceGroup, "label" | "isWorktree" | "icon">>,
 ): WorkspaceGroup[] {
   const groups = new Map<string, Mainline[]>();
   for (const row of rows) {
@@ -93,7 +109,13 @@ export function groupByWorkspace(
   }
   return [...groups].map(([workspaceKey, mainlines]) => {
     const info = workspaces.get(workspaceKey);
-    return { workspaceKey, label: info?.label ?? null, isWorktree: info?.isWorktree ?? false, mainlines };
+    return {
+      workspaceKey,
+      label: info?.label ?? null,
+      isWorktree: info?.isWorktree ?? false,
+      icon: info?.icon ?? "Folder",
+      mainlines,
+    };
   });
 }
 
@@ -116,7 +138,7 @@ interface MutableBucket {
   topStatus: ClassifiedStatus;
   topIsError: boolean;
   mainlines: Mainline[];
-  workspaces: Map<string, Pick<WorkspaceGroup, "label" | "isWorktree">>;
+  workspaces: Map<string, Pick<WorkspaceGroup, "label" | "isWorktree" | "icon">>;
 }
 
 export function bucketizeMainlines(input: {
@@ -159,6 +181,7 @@ export function bucketizeMainlines(input: {
       bucket.workspaces.set(item.workspaceKey, {
         label: meta?.workspaceLabel ?? null,
         isWorktree: meta?.isWorktree ?? false,
+        icon: meta?.icon ?? "Folder",
       });
     }
     if (isActiveStatus(item.status)) bucket.hasActive = true;

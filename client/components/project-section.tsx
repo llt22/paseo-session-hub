@@ -215,8 +215,14 @@ function ProjectSectionImpl({
       {bucket.workspaces
         ? groupByWorkspace(visible, bucket.workspaces).map((group) => (
             <Fragment key={group.workspaceKey}>
-              <View style={styles.workspaceLabelRow} accessibilityRole="header">
-                {group.isWorktree ? <Icon name="GitBranch" size={11} color={palette.muted} /> : null}
+              <View
+                style={styles.workspaceLabelRow}
+                accessibilityRole="header"
+                accessibilityLabel={t("workspace.a11y", { name: group.label ?? t("workspace.default") })}
+              >
+                <View style={styles.iconSlot}>
+                  <Icon name={group.icon} size={12} color={palette.muted} />
+                </View>
                 <Text numberOfLines={1} style={styles.workspaceLabel}>
                   {group.label ?? t("workspace.default")}
                 </Text>

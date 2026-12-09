@@ -306,13 +306,13 @@ function buildStyles(p: SidebarPalette, m: SidebarMetrics) {
     workspaceLabelRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 4,
+      gap: 8,
       paddingLeft: 8,
       paddingRight: 12,
       paddingTop: 6,
       paddingBottom: 2,
     },
-    workspaceLabel: { flexShrink: 1, fontSize: 11, lineHeight: 16, color: p.muted, opacity: 0.8 },
+    workspaceLabel: { flexShrink: 1, fontSize: 12, lineHeight: 16, fontWeight: "500", color: p.muted },
     agentRow: {
       minHeight: m.rowMinHeight,
       paddingVertical: rowPadV,
