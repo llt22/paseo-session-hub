@@ -1,7 +1,7 @@
 {
   "id": "session-hub",
   "name": "Better Sidebar",
-  "description": "Too many agents to follow? One row per task: sub-agents fold into the session that owns them, and anything waiting on you stands out.",
+  "description": "One row per task, so you can see at a glance which one is waiting for you.",
   "media": [
     "assets/screenshot-en.png"
   ],
@@ -11,7 +11,7 @@
   "translations": {
     "zh-CN": {
       "name": "Better Sidebar",
-      "description": "会话太多看不过来？一件事只占一行：子会话收进所属主线，等你处理的一眼就能看到。",
+      "description": "一件事只显示一行，哪件事在等你，一眼就能看到。",
       "media": [
         "assets/screenshot-zh-CN.png"
       ]

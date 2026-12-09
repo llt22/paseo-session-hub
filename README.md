@@ -7,17 +7,16 @@ English | [简体中文](README.zh-CN.md)
 
 ![Better Sidebar](assets/screenshot-en.png)
 
-A sidebar view for [Paseo](https://paseo.sh). One task rarely stays in one agent. Agents spawn helpers, and hand off to a fresh agent when their context runs out. The native sidebar lists every one of them, so after a busy day you face a long list: you can't tell which rows belong to the same task, and it is easy to miss the one sub-agent quietly waiting for your approval.
+In [Paseo](https://paseo.sh), one task often turns into several agents: an agent starts helpers, and a long chat moves on to a new agent. The native sidebar lists all of them. The list keeps growing, and it gets hard to tell which ones belong together, or which one is waiting for you to approve something.
 
-Better Sidebar shows one row per task instead of one row per agent:
+With Better Sidebar:
 
-- **Less clutter**: sub-agents and hand-offs fold into the session that owns the task, called the mainline.
-- **Nothing missed**: when any sub-agent is running, waiting for permission, or has failed, its mainline row shows it, and the top bar counts what needs you.
-- **Easy to scan**: projects are grouped as pinned, recent, and older, and long lists stay collapsed.
+- Each task shows as one row. The other agents it started are tucked into that row.
+- That row tells you whether the task is running or waiting for you.
 
-## What is a mainline
+## How sessions are grouped
 
-Better Sidebar decides which session owns a task like this:
+The row a task shows as is called its mainline. The rules:
 
 - A session is a mainline when it has the label `paseo.main=1`, or its title ends with `· 主`.
 - Any other session belongs to the nearest mainline above it in its parent chain, or to its top-most ancestor when there is none.

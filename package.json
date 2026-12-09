@@ -26,5 +26,5 @@
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
   },
-  "description": "Too many agents to follow? One row per task: sub-agents fold into the session that owns them, and anything waiting on you stands out."
+  "description": "One row per task, so you can see at a glance which one is waiting for you."
 }
