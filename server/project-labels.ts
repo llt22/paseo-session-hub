@@ -1,235 +1,180 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import type { ProjectLabel } from "../shared/contracts";
 
 type Paseo = PluginHandlerContext["paseo"];
 
 const CACHE_TTL_MS = 60_000;
-const MAX_READ_BYTES = 2048;
+const MAX_HEAD_BYTES = 4096;
+const MAX_PACKAGE_JSON_BYTES = 64 * 1024;
+const MAX_LABEL_LENGTH = 24;
 
-const HAS_CHINESE_RE = /[\u4e00-\u9fff]/;
-const GENERIC_HEADINGS = new Set([
-  "仓库协作指引",
-  "项目协作约定",
-  "项目协作指引",
-  "协作指引",
-  "开发指南",
-  "工作约定",
-  "使用说明",
-  "目录结构",
-  "介绍",
-  "简介",
-  "概览",
-]);
+/** Files read, in order, from each project root. Only the first few KB of each file are read. */
+const MARKDOWN_CANDIDATES = ["一页纸.md", "docs/一页纸.md", "README.md"] as const;
 
-interface ProjectSnapshotLike {
-  readonly projectId: string;
-  readonly projectRootPath?: string | null;
-  readonly projectDisplayName?: string | null;
-  readonly projectCustomName?: string | null;
+const HAS_CJK_RE = /[一-鿿]/;
+const CJK_GLOBAL_RE = /[一-鿿]/g;
+const GENERIC_LABELS = new Set(["介绍", "简介", "概览", "概述", "说明", "使用说明", "目录结构", "项目", "工具", "系统"]);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export interface ProjectLabelsResult {
-  readonly byId: Record<string, string>;
-  readonly byName: Record<string, string>;
-}
-
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function countChinese(s: string): number {
-  const matches = s.match(/[\u4e00-\u9fff]/g);
-  return matches ? matches.length : 0;
+function countCjk(value: string): number {
+  return value.match(CJK_GLOBAL_RE)?.length ?? 0;
 }
 
 /**
- * Normalizes a raw markdown heading or package description into a concise Chinese label.
+ * Turns a markdown heading or package description into a short Chinese project label,
+ * or returns null when the text carries no useful Chinese name.
  */
 export function cleanChineseLabel(raw: string, repoName: string): string | null {
-  let s = raw
+  let label = raw
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/[*_~]/g, "")
     .trim();
+  if (!HAS_CJK_RE.test(label)) return null;
 
-  if (!HAS_CHINESE_RE.test(s)) return null;
-
-  // Strip leading repo name if repeated (e.g. "my-app：报销审核..." -> "报销审核...")
   if (repoName) {
-    const repoPrefix = new RegExp(`^${escapeRegExp(repoName)}\\s*[：:·—\\-/]?\\s*`, "i");
-    const stripped = s.replace(repoPrefix, "").trim();
-    if (HAS_CHINESE_RE.test(stripped)) {
-      s = stripped;
+    const prefix = new RegExp(`^${escapeRegExp(repoName)}(?![A-Za-z0-9_])\\s*[：:·—\\-/]?\\s*`, "i");
+    const stripped = label.replace(prefix, "").trim();
+    if (stripped !== label) {
+      if (!HAS_CJK_RE.test(stripped) || GENERIC_LABELS.has(stripped)) return null;
+      label = stripped;
     }
   }
 
-  // Strip generic meta prefixes
-  s = s.replace(/^(?:项目名称|项目)\s*[：:]\s*/, "").trim();
+  label = label.replace(/^(?:项目名称|项目)\s*[：:]\s*/, "").trim();
+  // Trailing "(2024-05 …)" notes or "(english-name)" repeats add nothing to a label.
+  label = label.replace(/[（(](?:[^）)]*\d{4}[-/]\d{1,2}[^）)]*|[A-Za-z0-9\s._-]+)[）)]\s*$/, "").trim();
 
-  // Strip trailing parentheses with dates, handover notes, or English repo repeats
-  s = s
-    .replace(/[（(](?:[^）)]*(?:\d{4}[-/]\d{1,2}|交接人|不改线上)[^）)]*|[A-Za-z0-9\s._-]+)[）)]\s*$/gi, "")
-    .trim();
-
-  // If the label starts with pure English brand + dash + Chinese (e.g. "Demo App — 核心功能..."), prefer Chinese side
-  const dashParts = s.split(/\s+[—–-]{1,2}\s+/);
-  if (dashParts.length >= 2 && !HAS_CHINESE_RE.test(dashParts[0]) && HAS_CHINESE_RE.test(dashParts[1])) {
-    s = dashParts.slice(1).join(" · ").trim();
+  // "Brand — 中文说明" keeps the Chinese side.
+  const dashParts = label.split(/\s+[—–-]{1,2}\s+/);
+  if (dashParts.length >= 2 && !HAS_CJK_RE.test(dashParts[0]!) && HAS_CJK_RE.test(dashParts[1]!)) {
+    label = dashParts.slice(1).join(" · ").trim();
   }
 
-  // Strip leading "1. " numbering if any
-  s = s.replace(/^\d+[.、]\s*/, "").trim();
+  label = label.replace(/^\d+[.、]\s*/, "").trim();
+  if (/^[（(].+[）)]$/.test(label)) label = label.slice(1, -1).trim();
 
-  // Unwrap outer full-width/half-width parens if entire string was wrapped after stripping repo prefix
-  if (/^[（(].+[）)]$/.test(s)) {
-    s = s.slice(1, -1).trim();
+  if (countCjk(label) < 2 || GENERIC_LABELS.has(label) || label === repoName) return null;
+
+  if (label.length > MAX_LABEL_LENGTH) {
+    const firstClause = label.split(/[：:，,;；。]/)[0]?.trim();
+    label =
+      firstClause && countCjk(firstClause) >= 3 && firstClause.length <= MAX_LABEL_LENGTH
+        ? firstClause
+        : `${label.slice(0, MAX_LABEL_LENGTH - 2).trim()}…`;
   }
-
-  if (countChinese(s) < 2) return null;
-  if (GENERIC_HEADINGS.has(s) || /(?:工作约定|协作约定|协作指引)$/.test(s)) return null;
-  if (s === repoName) return null;
-
-  // Keep concise for headers & card eyebrows
-  if (s.length > 24) {
-    const firstClause = s.split(/[：:，,;；]/)[0]?.trim();
-    if (firstClause && countChinese(firstClause) >= 3 && firstClause.length <= 24) {
-      s = firstClause;
-    } else {
-      s = `${s.slice(0, 22).trim()}…`;
-    }
-  }
-
-  return s;
+  return label;
 }
 
-async function readHead(filePath: string): Promise<string | null> {
-  try {
-    const handle = await fs.open(filePath, "r");
-    try {
-      const buf = Buffer.alloc(MAX_READ_BYTES);
-      const { bytesRead } = await handle.read(buf, 0, MAX_READ_BYTES, 0);
-      return buf.subarray(0, bytesRead).toString("utf8");
-    } finally {
-      await handle.close();
-    }
-  } catch {
-    return null;
-  }
-}
-
-function extractFirstHeading(markdown: string): string | null {
+/** The first level-1 ATX heading outside fenced code blocks. */
+export function extractFirstHeading(markdown: string): string | null {
+  let fence: string | null = null;
   for (const rawLine of markdown.split("\n")) {
     const line = rawLine.trim();
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1]!.charAt(0);
+      if (fence === null) fence = marker;
+      else if (fence === marker) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
     if (line.startsWith("# ")) {
       const text = line.slice(2).trim();
-      if (text.length > 0) return text;
+      if (text) return text;
     }
   }
   return null;
 }
 
-async function detectChineseLabelFromDir(rootPath: string, repoName: string): Promise<string | null> {
-  // Skip broad container directories such as ~/WebstormProjects
-  if (!rootPath || path.basename(rootPath) === "WebstormProjects") {
+async function readHead(filePath: string, maxBytes: number): Promise<string | null> {
+  let handle: fs.FileHandle | null = null;
+  try {
+    handle = await fs.open(filePath, "r");
+    const buffer = Buffer.alloc(maxBytes);
+    const { bytesRead } = await handle.read(buffer, 0, maxBytes, 0);
+    return buffer.subarray(0, bytesRead).toString("utf8");
+  } catch {
+    // Missing or unreadable files are expected: most projects have only some candidates.
     return null;
+  } finally {
+    await handle?.close();
   }
-
-  const mdCandidates = ["一页纸.md", "docs/一页纸.md", "README.md", "CLAUDE.md", "AGENTS.md"];
-  for (const rel of mdCandidates) {
-    const content = await readHead(path.join(rootPath, rel));
-    if (!content) continue;
-    const heading = extractFirstHeading(content);
-    if (!heading) continue;
-    const cleaned = cleanChineseLabel(heading, repoName);
-    if (cleaned) return cleaned;
-  }
-
-  const pkgRaw = await readHead(path.join(rootPath, "package.json"));
-  if (pkgRaw) {
-    try {
-      const parsed = JSON.parse(pkgRaw) as { description?: unknown };
-      if (typeof parsed.description === "string") {
-        const cleaned = cleanChineseLabel(parsed.description, repoName);
-        if (cleaned) return cleaned;
-      }
-    } catch {
-      // Ignore partial JSON if package.json > 2KB; try full read as fallback
-      try {
-        const full = await fs.readFile(path.join(rootPath, "package.json"), "utf8");
-        const parsed = JSON.parse(full) as { description?: unknown };
-        if (typeof parsed.description === "string") {
-          const cleaned = cleanChineseLabel(parsed.description, repoName);
-          if (cleaned) return cleaned;
-        }
-      } catch {
-        // Ignore
-      }
-    }
-  }
-
-  const pyRaw = await readHead(path.join(rootPath, "pyproject.toml"));
-  if (pyRaw) {
-    const match = pyRaw.match(/^description\s*=\s*["']([^"']+)["']/m);
-    if (match?.[1]) {
-      const cleaned = cleanChineseLabel(match[1], repoName);
-      if (cleaned) return cleaned;
-    }
-  }
-
-  return null;
 }
 
-export class ProjectLabelsScanner {
-  private cache: { at: number; data: ProjectLabelsResult } | null = null;
-
-  async getLabels(paseo: Paseo): Promise<ProjectLabelsResult> {
-    if (this.cache && Date.now() - this.cache.at < CACHE_TTL_MS) {
-      return this.cache.data;
-    }
-
-    const byId: Record<string, string> = {};
-    const byName: Record<string, string> = {};
-
-    try {
-      const res = (await paseo.projects.list()) as { projects?: readonly ProjectSnapshotLike[] };
-      const projects = res.projects ?? [];
-
-      await Promise.allSettled(
-        projects.map(async (proj) => {
-          const displayName = proj.projectDisplayName?.trim() || "";
-          const rootName = proj.projectRootPath ? path.basename(proj.projectRootPath) : "";
-          const repoName = displayName || rootName;
-
-          // If the project name itself is already Chinese (e.g. "公众号文章", "杂活"), no parenthetical needed
-          if (HAS_CHINESE_RE.test(repoName)) {
-            return;
-          }
-
-          let zhLabel: string | null = null;
-          if (proj.projectCustomName && HAS_CHINESE_RE.test(proj.projectCustomName)) {
-            zhLabel = proj.projectCustomName.trim();
-          } else if (proj.projectRootPath) {
-            zhLabel = await detectChineseLabelFromDir(proj.projectRootPath, repoName);
-          }
-
-          if (zhLabel) {
-            byId[proj.projectId] = zhLabel;
-            if (repoName) byName[repoName] = zhLabel;
-            if (rootName && rootName !== repoName) byName[rootName] = zhLabel;
-          }
-        }),
-      );
-    } catch (err) {
-      console.warn("[session-hub] Failed to scan project Chinese labels:", err);
-    }
-
-    const data: ProjectLabelsResult = { byId, byName };
-    this.cache = { at: Date.now(), data };
-    return data;
+async function detectLabel(rootPath: string, repoName: string): Promise<string | null> {
+  for (const rel of MARKDOWN_CANDIDATES) {
+    const content = await readHead(path.join(rootPath, rel), MAX_HEAD_BYTES);
+    const heading = content ? extractFirstHeading(content) : null;
+    const label = heading ? cleanChineseLabel(heading, repoName) : null;
+    if (label) return label;
   }
 
-  clear() {
+  const pkg = await readHead(path.join(rootPath, "package.json"), MAX_PACKAGE_JSON_BYTES);
+  if (pkg) {
+    try {
+      const description = (JSON.parse(pkg) as { description?: unknown }).description;
+      const label = typeof description === "string" ? cleanChineseLabel(description, repoName) : null;
+      if (label) return label;
+    } catch {
+      // A package.json larger than the read limit or with invalid JSON has no usable description.
+    }
+  }
+
+  const pyproject = await readHead(path.join(rootPath, "pyproject.toml"), MAX_HEAD_BYTES);
+  const pyDescription = pyproject?.match(/^description\s*=\s*["']([^"']+)["']/m)?.[1];
+  return pyDescription ? cleanChineseLabel(pyDescription, repoName) : null;
+}
+
+/**
+ * Reads short Chinese names for this host's projects from their README-like files.
+ * Results are cached for a minute and concurrent callers share one scan.
+ */
+export class ProjectLabelsScanner {
+  private cache: { at: number; labels: ProjectLabel[] } | null = null;
+  private inFlight: Promise<ProjectLabel[]> | null = null;
+
+  getLabels(paseo: Paseo): Promise<ProjectLabel[]> {
+    if (this.cache && Date.now() - this.cache.at < CACHE_TTL_MS) {
+      return Promise.resolve(this.cache.labels);
+    }
+    if (!this.inFlight) {
+      this.inFlight = this.scan(paseo)
+        .then((labels) => {
+          this.cache = { at: Date.now(), labels };
+          return labels;
+        })
+        .finally(() => {
+          this.inFlight = null;
+        });
+    }
+    return this.inFlight;
+  }
+
+  clear(): void {
     this.cache = null;
+  }
+
+  private async scan(paseo: Paseo): Promise<ProjectLabel[]> {
+    const { projects } = await paseo.projects.list();
+    const results = await Promise.all(
+      projects.map(async (project): Promise<ProjectLabel | null> => {
+        const rootPath = project.projectRootPath ?? "";
+        const repoName = project.projectDisplayName?.trim() || (rootPath ? path.basename(rootPath) : "");
+        // A project whose name is already Chinese needs no second name.
+        if (HAS_CJK_RE.test(repoName)) return null;
+
+        const custom = project.projectCustomName?.trim();
+        const label =
+          custom && HAS_CJK_RE.test(custom) ? custom : rootPath ? await detectLabel(rootPath, repoName) : null;
+        return label ? { projectId: project.projectId, rootPath, label } : null;
+      }),
+    );
+    return results.filter((item): item is ProjectLabel => item !== null);
   }
 }

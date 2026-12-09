@@ -955,10 +955,8 @@ export function HostSessionsSidebarView({
       const parts = [projectName];
       const override = prefValues.projectAliases[projectName]?.trim();
       if (override) parts.push(override);
-      const fromId = rpcProjectLabels?.byId?.[projectId]?.trim();
-      if (fromId) parts.push(fromId);
-      const fromName = rpcProjectLabels?.byName?.[projectName]?.trim();
-      if (fromName) parts.push(fromName);
+      const label = rpcProjectLabels?.labels.find((item) => item.projectId === projectId)?.label;
+      if (label) parts.push(label);
       return parts.join(" ").toLowerCase();
     },
     [prefValues.projectAliases, rpcProjectLabels],

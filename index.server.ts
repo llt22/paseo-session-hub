@@ -6,7 +6,7 @@ export default function contribute(server: PluginServerContext) {
   const labelScanner = new ProjectLabelsScanner();
 
   server.handle(getProjectLabels, async (_input, { paseo }) => {
-    return labelScanner.getLabels(paseo);
+    return { labels: await labelScanner.getLabels(paseo) };
   });
 
   return () => {

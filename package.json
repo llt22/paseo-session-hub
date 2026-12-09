@@ -1,16 +1,17 @@
 {
   "name": "session-hub",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "files": [
     "paseo-plugin.json",
-    "index.client.ts",
     "index.client.tsx",
     "index.server.ts",
-    "index.server.tsx",
     "client/",
     "server/",
-    "shared/"
+    "shared/",
+    "OVERVIEW.md",
+    "OVERVIEW.*.md",
+    "README.md"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit"
@@ -23,5 +24,6 @@
     "react-native": "0.81.5",
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
-  }
+  },
+  "description": "A calm sidebar view that shows only your mainline Paseo sessions, grouped by recently active project."
 }

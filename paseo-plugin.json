@@ -1,7 +1,14 @@
 {
   "id": "session-hub",
-  "description": "主线边栏（Mainline Sidebar）：聚焦主线会话，按最近活跃项目渐进分层，直达原生会话页",
+  "name": "Mainline Sidebar",
+  "description": "A calm sidebar view that shows only your mainline sessions, grouped by recently active project.",
   "requirements": {
-    "paseo": ">=0.18.0"
+    "paseo": ">=0.20.0"
+  },
+  "translations": {
+    "zh-CN": {
+      "name": "主线边栏",
+      "description": "只显示主线会话的侧边栏视图，按最近活跃的项目分组。"
+    }
   }
 }
