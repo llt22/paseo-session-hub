@@ -21,7 +21,7 @@ import { type MenuAnchor, measureAnchor } from "./components/interaction";
 import { MenuDivider, MenuItem, MenuOverlay, MenuSectionTitle } from "./components/menu";
 import { ProjectSection } from "./components/project-section";
 import { ListLink, SectionHeader } from "./components/section";
-import { StatusDot } from "./components/status-icon";
+import { RowStatusIcon } from "./components/status-icon";
 import {
   bucketizeMainlines,
   decodeWorkspaceGroupKey,
@@ -493,13 +493,13 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
             <View style={styles.activeCounts}>
               {attentionCount > 0 ? (
                 <View style={styles.activeItem}>
-                  <StatusDot color={palette.warning} size={6} mode="breathe" />
+                  <RowStatusIcon status="attention" isError={false} palette={palette} />
                   <Text style={styles.activeText}>{t("activity.attention", { count: attentionCount })}</Text>
                 </View>
               ) : null}
               {runningCount > 0 ? (
                 <View style={styles.activeItem}>
-                  <StatusDot color={palette.success} size={6} mode="pulse" />
+                  <RowStatusIcon status="running" isError={false} palette={palette} />
                   <Text style={styles.activeText}>{t("activity.running", { count: runningCount })}</Text>
                 </View>
               ) : null}

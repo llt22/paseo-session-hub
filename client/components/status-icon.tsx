@@ -54,49 +54,6 @@ const spinRotate = spinLoop.value.interpolate({
   outputRange: ["0deg", "360deg"],
 });
 
-const pulseLoop = new SharedLoop((value) =>
-  Animated.loop(
-    Animated.sequence([
-      Animated.timing(value, {
-        toValue: 1,
-        duration: 1350,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }),
-      Animated.delay(450),
-      Animated.timing(value, { toValue: 0, duration: 0, useNativeDriver: USE_NATIVE_DRIVER }),
-    ]),
-  ),
-);
-const pulseScale = pulseLoop.value.interpolate({ inputRange: [0, 1], outputRange: [1, 2.35] });
-const pulseOpacity = pulseLoop.value.interpolate({
-  inputRange: [0, 0.25, 1],
-  outputRange: [0.55, 0.4, 0],
-});
-
-const breatheLoop = new SharedLoop((value) =>
-  Animated.loop(
-    Animated.sequence([
-      Animated.timing(value, {
-        toValue: 1,
-        duration: 800,
-        easing: Easing.inOut(Easing.ease),
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }),
-      Animated.timing(value, {
-        toValue: 0,
-        duration: 800,
-        easing: Easing.inOut(Easing.ease),
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }),
-    ]),
-  ),
-);
-const breatheOpacity = breatheLoop.value.interpolate({
-  inputRange: [0, 1],
-  outputRange: [1, 0.45],
-});
-
 /** 铃铛：出现时轻摇两下后停在静态。所有铃铛共用一个值，同一时刻只跑一段摇摆。 */
 const bellValue = new Animated.Value(0);
 const bellRotate = bellValue.interpolate({
@@ -166,44 +123,15 @@ export const RowStatusIcon = memo(function RowStatusIcon({
   return <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: color, opacity: 0.22 }} />;
 });
 
-export type DotMode = "static" | "pulse" | "breathe";
-
-function PulseDot({ color, size }: { readonly color: string; readonly size: number }) {
-  useSharedLoop(pulseLoop);
-  const dot = { width: size, height: size, borderRadius: size / 2, backgroundColor: color };
-  return (
-    <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
-      <Animated.View
-        pointerEvents="none"
-        style={[dot, { position: "absolute", opacity: pulseOpacity, transform: [{ scale: pulseScale }] }]}
-      />
-      <View style={dot} />
-    </View>
-  );
-}
-
-function BreatheDot({ color, size }: { readonly color: string; readonly size: number }) {
-  useSharedLoop(breatheLoop);
-  return (
-    <Animated.View
-      style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color, opacity: breatheOpacity }}
-    />
-  );
-}
-
-/** 主机标签与活跃条上的小圆点：运行中扩散，需处理呼吸。 */
+/** 主机离线或出错时的静态小圆点。 */
 export function StatusDot({
   color,
   size = 6,
   opacity = 1,
-  mode = "static",
 }: {
   readonly color: string;
   readonly size?: number;
   readonly opacity?: number;
-  readonly mode?: DotMode;
 }) {
-  if (mode === "pulse") return <PulseDot color={color} size={size} />;
-  if (mode === "breathe") return <BreatheDot color={color} size={size} />;
   return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color, opacity }} />;
 }

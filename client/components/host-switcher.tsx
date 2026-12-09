@@ -3,7 +3,7 @@ import { memo } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { HostActivity } from "../domain/topology";
 import type { SidebarUi } from "../theme";
-import { type DotMode, StatusDot } from "./status-icon";
+import { RowStatusIcon, StatusDot } from "./status-icon";
 
 const HostChip = memo(function HostChip({
   id,
@@ -11,8 +11,8 @@ const HostChip = memo(function HostChip({
   a11yLabel,
   selected,
   online,
+  activeStatus,
   dotColor,
-  dotMode,
   ui,
   onSelect,
 }: {
@@ -21,8 +21,10 @@ const HostChip = memo(function HostChip({
   readonly a11yLabel: string;
   readonly selected: boolean;
   readonly online: boolean;
+  /** 有需处理或运行中的会话时，显示与会话行相同的铃铛 / 旋转图标。 */
+  readonly activeStatus: "attention" | "running" | null;
+  /** 没有活跃会话时，离线或出错用静态圆点。 */
   readonly dotColor: string | null;
-  readonly dotMode: DotMode;
   readonly ui: SidebarUi;
   readonly onSelect: (id: string) => void;
 }) {
@@ -46,7 +48,11 @@ const HostChip = memo(function HostChip({
         },
       ]}
     >
-      {dotColor ? <StatusDot color={dotColor} size={6} opacity={online ? 1 : 0.45} mode={dotMode} /> : null}
+      {activeStatus ? (
+        <RowStatusIcon status={activeStatus} isError={false} palette={palette} />
+      ) : dotColor ? (
+        <StatusDot color={dotColor} size={6} opacity={online ? 1 : 0.45} />
+      ) : null}
       <Text
         numberOfLines={1}
         style={[styles.hostChipText, selected && styles.hostChipTextSelected, !online && { opacity: 0.6 }]}
@@ -85,8 +91,8 @@ export function HostSwitcher({
         a11yLabel={labels.switchToAll}
         selected={selectedHostId === allHostsId}
         online
+        activeStatus={null}
         dotColor={null}
-        dotMode="static"
         ui={ui}
         onSelect={onSelect}
       />
@@ -95,15 +101,7 @@ export function HostSwitcher({
         const online = host.status === "online";
         const attention = (stats?.attention ?? 0) > 0;
         const running = (stats?.running ?? 0) > 0;
-        const dotColor = attention
-          ? palette.warning
-          : running
-            ? palette.success
-            : host.status === "error"
-              ? palette.danger
-              : online
-                ? null
-                : palette.muted;
+        const dotColor = host.status === "error" ? palette.danger : online ? null : palette.muted;
         return (
           <HostChip
             key={host.serverId}
@@ -112,8 +110,8 @@ export function HostSwitcher({
             a11yLabel={labels.switchTo(host.label)}
             selected={selectedHostId === host.serverId}
             online={online}
+            activeStatus={attention ? "attention" : running ? "running" : null}
             dotColor={dotColor}
-            dotMode={attention ? "breathe" : running ? "pulse" : "static"}
             ui={ui}
             onSelect={onSelect}
           />
