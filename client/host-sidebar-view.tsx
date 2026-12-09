@@ -18,7 +18,6 @@ import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AccessibilityInfo,
   Animated,
   Easing,
   Modal,
@@ -135,28 +134,31 @@ function getHostStatusColor(
   return colors.foregroundMuted;
 }
 
-function useReduceMotion(): boolean {
-  const [reduceMotion, setReduceMotion] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (mounted) setReduceMotion(Boolean(enabled));
-      })
-      .catch(() => {});
-
-    const sub = AccessibilityInfo.addEventListener?.("reduceMotionChanged", (enabled) => {
-      if (mounted) setReduceMotion(Boolean(enabled));
-    });
-
-    return () => {
-      mounted = false;
-      sub?.remove?.();
-    };
-  }, []);
-
-  return reduceMotion;
+function StatusDot({
+  color,
+  size = 7,
+  opacity = 1,
+  mode = "static",
+}: {
+  readonly color: string;
+  readonly size?: number;
+  readonly opacity?: number;
+  readonly mode?: DotAnimationMode;
+}) {
+  if (mode === "static") {
+    return (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: color,
+          opacity,
+        }}
+      />
+    );
+  }
+  return <AnimatedDotCore color={color} size={size} mode={mode} />;
 }
 
 function AnimatedDotCore({
@@ -264,33 +266,29 @@ function AnimatedDotCore({
   );
 }
 
-function StatusDot({
+function RowStatusIndicator({
   color,
-  size = 7,
-  opacity = 1,
-  mode = "static",
-  reduceMotion = false,
+  opacity,
+  mode,
 }: {
   readonly color: string;
-  readonly size?: number;
-  readonly opacity?: number;
-  readonly mode?: DotAnimationMode;
-  readonly reduceMotion?: boolean;
+  readonly opacity: number;
+  readonly mode: DotAnimationMode;
 }) {
-  if (mode === "static" || reduceMotion) {
+  if (mode === "static") {
     return (
       <View
         style={{
-          width: size,
-          height: size,
-          borderRadius: size / 2,
+          width: 7,
+          height: 7,
+          borderRadius: 3.5,
           backgroundColor: color,
           opacity,
         }}
       />
     );
   }
-  return <AnimatedDotCore color={color} size={size} mode={mode} />;
+  return <AnimatedRowIndicator color={color} mode={mode} />;
 }
 
 function AnimatedRowIndicator({
@@ -374,42 +372,6 @@ function AnimatedRowIndicator({
       <Icon name="Bell" size={12} color={color} />
     </Animated.View>
   );
-}
-
-function RowStatusIndicator({
-  color,
-  opacity,
-  mode,
-  reduceMotion,
-}: {
-  readonly color: string;
-  readonly opacity: number;
-  readonly mode: DotAnimationMode;
-  readonly reduceMotion: boolean;
-}) {
-  if (mode === "static") {
-    return (
-      <View
-        style={{
-          width: 7,
-          height: 7,
-          borderRadius: 3.5,
-          backgroundColor: color,
-          opacity,
-        }}
-      />
-    );
-  }
-  if (reduceMotion) {
-    return (
-      <Icon
-        name={mode === "pulse" ? "Loader2" : "Bell"}
-        size={mode === "pulse" ? 13 : 12}
-        color={color}
-      />
-    );
-  }
-  return <AnimatedRowIndicator color={color} mode={mode} />;
 }
 
 function useRowHover() {
@@ -518,7 +480,6 @@ interface AgentRowProps {
   readonly item: ResolvedMainline;
   readonly activeAgentKey: string | null;
   readonly nowTs: number;
-  readonly reduceMotion: boolean;
   readonly navigation: PluginSidebarViewProps["navigation"];
   readonly theme: PluginSidebarViewProps["theme"];
   readonly subtitle?: string | null;
@@ -529,7 +490,6 @@ function AgentRow({
   item,
   activeAgentKey,
   nowTs,
-  reduceMotion,
   navigation,
   theme,
   subtitle,
@@ -586,7 +546,6 @@ function AgentRow({
             color={dotColor}
             opacity={isMutedDot ? 0.22 : 1}
             mode={getAgentDotMode(effectiveStatus)}
-            reduceMotion={reduceMotion}
           />
         </View>
 
@@ -647,7 +606,6 @@ interface FlatAgentRowProps {
   readonly hostLabel: string;
   readonly activeAgentKey: string | null;
   readonly nowTs: number;
-  readonly reduceMotion: boolean;
   readonly navigation: PluginSidebarViewProps["navigation"];
   readonly theme: PluginSidebarViewProps["theme"];
   readonly onOpenMenu: (target: ActionMenuTarget) => void;
@@ -659,7 +617,6 @@ function FlatAgentRow({
   hostLabel,
   activeAgentKey,
   nowTs,
-  reduceMotion,
   navigation,
   theme,
   onOpenMenu,
@@ -683,7 +640,6 @@ function FlatAgentRow({
       item={item}
       activeAgentKey={activeAgentKey}
       nowTs={nowTs}
-      reduceMotion={reduceMotion}
       navigation={navigation}
       theme={theme}
       subtitle={subtitle}
@@ -697,7 +653,6 @@ function HostChip({
   selected,
   attentionCount,
   runningCount,
-  reduceMotion,
   theme,
   onSelect,
 }: {
@@ -705,7 +660,6 @@ function HostChip({
   readonly selected: boolean;
   readonly attentionCount: number;
   readonly runningCount: number;
-  readonly reduceMotion: boolean;
   readonly theme: PluginSidebarViewProps["theme"];
   readonly onSelect: () => void;
 }) {
@@ -744,7 +698,6 @@ function HostChip({
           size={6}
           opacity={host.status === "online" ? 1 : 0.45}
           mode={dotMode}
-          reduceMotion={reduceMotion}
         />
       ) : null}
       <Text
@@ -771,7 +724,6 @@ interface ProjectSectionProps {
   readonly isFirstInSection?: boolean;
   readonly activeAgentKey: string | null;
   readonly nowTs: number;
-  readonly reduceMotion: boolean;
   readonly navigation: PluginSidebarViewProps["navigation"];
   readonly theme: PluginSidebarViewProps["theme"];
   readonly onToggleCollapse: () => void;
@@ -785,7 +737,6 @@ function ProjectSection({
   isFirstInSection = false,
   activeAgentKey,
   nowTs,
-  reduceMotion,
   navigation,
   theme,
   onToggleCollapse,
@@ -898,7 +849,6 @@ function ProjectSection({
               item={item}
               activeAgentKey={activeAgentKey}
               nowTs={nowTs}
-              reduceMotion={reduceMotion}
               navigation={navigation}
               theme={theme}
               onOpenMenu={onOpenMenu}
@@ -920,7 +870,6 @@ export function HostSessionsSidebarView({
   const toast = useToast();
   const prefs = useSettings(hubPreferences);
   const fetchProjectLabels = useRpc(getProjectLabels);
-  const reduceMotion = useReduceMotion();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [onlyActive, setOnlyActive] = useState(false);
@@ -1465,7 +1414,6 @@ export function HostSessionsSidebarView({
                   selected={selectedHostId === host.serverId}
                   attentionCount={st?.attention ?? 0}
                   runningCount={st?.running ?? 0}
-                  reduceMotion={reduceMotion}
                   theme={theme}
                   onSelect={() => savePrefs({ sidebarSelectedHostId: host.serverId })}
                 />
@@ -1529,7 +1477,6 @@ export function HostSessionsSidebarView({
                     color={theme.colors.statusWarning}
                     size={6}
                     mode="breathe"
-                    reduceMotion={reduceMotion}
                   />
                   <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
                     {attentionCount} 需处理
@@ -1542,7 +1489,6 @@ export function HostSessionsSidebarView({
                     color={theme.colors.statusSuccess}
                     size={6}
                     mode="pulse"
-                    reduceMotion={reduceMotion}
                   />
                   <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
                     {runningCount} 运行中
@@ -1622,7 +1568,6 @@ export function HostSessionsSidebarView({
                       isFirstInSection={idx === 0}
                       activeAgentKey={activeAgentKey}
                       nowTs={nowTs}
-                      reduceMotion={reduceMotion}
                       navigation={navigation}
                       theme={theme}
                       onToggleCollapse={() =>
@@ -1662,7 +1607,6 @@ export function HostSessionsSidebarView({
                       }
                       activeAgentKey={activeAgentKey}
                       nowTs={nowTs}
-                      reduceMotion={reduceMotion}
                       navigation={navigation}
                       theme={theme}
                       onToggleCollapse={() =>
@@ -1711,7 +1655,6 @@ export function HostSessionsSidebarView({
                           }
                           activeAgentKey={activeAgentKey}
                           nowTs={nowTs}
-                          reduceMotion={reduceMotion}
                           navigation={navigation}
                           theme={theme}
                           onToggleCollapse={() =>
@@ -1741,7 +1684,6 @@ export function HostSessionsSidebarView({
                 hostLabel={hostLabelMap.get(item.hostId) ?? item.hostId}
                 activeAgentKey={activeAgentKey}
                 nowTs={nowTs}
-                reduceMotion={reduceMotion}
                 navigation={navigation}
                 theme={theme}
                 onOpenMenu={setActionMenu}
