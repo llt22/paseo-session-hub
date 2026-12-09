@@ -366,7 +366,7 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
             ui={ui}
             role="checkbox"
             label={t("options.showWorkspaces")}
-            icon="FolderGit2"
+            icon="Folder"
             checked={showWorkspaces}
             onPress={() => {
               update((prev) => ({ sidebarShowWorkspaces: !prev.sidebarShowWorkspaces }));
