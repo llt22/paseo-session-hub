@@ -362,7 +362,7 @@ function HostTabButton({ host, selected, onlyMain, theme, onSelect }: HostTabBut
       style={[
         styles.hostTab,
         {
-          backgroundColor: selected ? theme.colors.surface2 : "transparent",
+          backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
         },
       ]}
     >
@@ -490,13 +490,13 @@ export function HostSessionsSidebarView({
 
   const formatProjectName = useCallback(
     (projectId: string, projectName: string): string => {
-      if (HAS_CHINESE_RE.test(projectName)) return projectName;
       const override = prefValues.projectAliases[projectName]?.trim();
-      if (override) return `${projectName}（${override}）`;
+      if (override) return override;
+      if (HAS_CHINESE_RE.test(projectName)) return projectName;
       const fromId = rpcProjectLabels?.byId?.[projectId]?.trim();
-      if (fromId) return `${projectName}（${fromId}）`;
+      if (fromId) return fromId;
       const fromName = rpcProjectLabels?.byName?.[projectName]?.trim();
-      if (fromName) return `${projectName}（${fromName}）`;
+      if (fromName) return fromName;
       return projectName;
     },
     [prefValues.projectAliases, rpcProjectLabels],
@@ -624,6 +624,7 @@ export function HostSessionsSidebarView({
       const hostLabel = (hostLabelMap.get(agent.hostId) ?? "").toLowerCase();
       if (hostLabel.includes(queryLower)) return true;
       const meta = workspaceMetaByKey.get(agent.workspace.key);
+      const rawProject = meta ? meta.projectName.toLowerCase() : "";
       const displayProject = meta
         ? formatProjectName(meta.projectId, meta.projectName).toLowerCase()
         : "";
@@ -631,6 +632,7 @@ export function HostSessionsSidebarView({
       const cwd = (agent.cwd ?? "").toLowerCase();
       return (
         title.includes(queryLower) ||
+        rawProject.includes(queryLower) ||
         displayProject.includes(queryLower) ||
         cwd.includes(queryLower)
       );
@@ -665,6 +667,31 @@ export function HostSessionsSidebarView({
     [prefValues.sidebarCollapsedProjects],
   );
 
+  const focusRefs = useMemo(() => {
+    const seen = new Set<string>();
+    const list: AgentRef[] = [];
+    for (const ref of attentionRefs) {
+      seen.add(ref.key);
+      list.push(ref);
+    }
+    for (const ref of runningRefs) {
+      if (!seen.has(ref.key)) {
+        seen.add(ref.key);
+        list.push(ref);
+      }
+    }
+    return list;
+  }, [attentionRefs, runningRefs]);
+
+  const hasFilterOrSearch = statusFilter !== "all" || queryLower.length > 0;
+  const showFocusSection =
+    sortMode === "grouped" && !hasFilterOrSearch && focusRefs.length > 0;
+
+  const focusKeySet = useMemo(
+    () => (showFocusSection ? new Set(focusRefs.map((ref) => ref.key)) : null),
+    [focusRefs, showFocusSection],
+  );
+
   const projectBuckets = useMemo(() => {
     const map = new Map<
       string,
@@ -683,8 +710,13 @@ export function HostSessionsSidebarView({
     >();
 
     for (const wsGroup of groupedByWorkspace) {
+      const visibleItems = focusKeySet
+        ? wsGroup.items.filter((ref) => !focusKeySet.has(ref.key))
+        : wsGroup.items;
+      if (visibleItems.length === 0) continue;
+
       const meta = workspaceMetaByKey.get(wsGroup.key);
-      const hostId = meta?.hostId ?? wsGroup.items[0]?.hostId ?? "";
+      const hostId = meta?.hostId ?? visibleItems[0]?.hostId ?? "";
       const projectKey = meta?.projectKey ?? `orphan:${wsGroup.key}`;
       const projectId = meta?.projectId ?? "";
       const projectName = meta?.projectName ?? "其他工作区";
@@ -709,7 +741,7 @@ export function HostSessionsSidebarView({
         map.set(projectKey, bucket);
       }
 
-      for (const ref of wsGroup.items) {
+      for (const ref of visibleItems) {
         bucket.agents.push(ref);
       }
     }
@@ -721,6 +753,7 @@ export function HostSessionsSidebarView({
     });
     return list;
   }, [
+    focusKeySet,
     formatProjectName,
     groupedByWorkspace,
     hostLabelMap,
@@ -728,22 +761,6 @@ export function HostSessionsSidebarView({
     projectRefByKey,
     workspaceMetaByKey,
   ]);
-
-  const focusRefs = useMemo(() => {
-    const seen = new Set<string>();
-    const list: AgentRef[] = [];
-    for (const ref of attentionRefs) {
-      seen.add(ref.key);
-      list.push(ref);
-    }
-    for (const ref of runningRefs) {
-      if (!seen.has(ref.key)) {
-        seen.add(ref.key);
-        list.push(ref);
-      }
-    }
-    return list;
-  }, [attentionRefs, runningRefs]);
 
   const toggleProjectCollapsed = useCallback(
     (toggleKey: string) => {
@@ -796,24 +813,17 @@ export function HostSessionsSidebarView({
   }, [closedSubSessionRefs, confirmSweep, paseo, sweeping]);
 
   const activeAgentKey = active.agent?.key ?? null;
-  const hasFilterOrSearch = statusFilter !== "all" || queryLower.length > 0;
   const hasNonDefaultOptions = sortMode !== "grouped" || !onlyMain;
   const showStatusBar =
     statusFilter !== "all" || runningRefs.length > 0 || attentionRefs.length > 0;
-  const showFocusSection =
-    sortMode === "grouped" && !hasFilterOrSearch && focusRefs.length > 0;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.surface0 }]}>
-      {/* 顶部控制区：留白清晰，无杂乱边框 */}
+      {/* 顶部控制区：主机换行完整展示，不横向遮挡 */}
       <View style={[styles.topBar, { borderBottomColor: theme.colors.border }]}>
-        {/* 1. 主机 Tab（单行横向滚动，不换行拥挤） */}
+        {/* 1. 主机 Tab（自动换行平铺，每台主机完整可见） */}
         {sortedHosts.length > 1 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.hostTabsScroll}
-          >
+          <View style={styles.hostTabsWrap}>
             <Pressable
               accessibilityRole="tab"
               accessibilityState={{ selected: isAllHosts }}
@@ -822,7 +832,7 @@ export function HostSessionsSidebarView({
               style={[
                 styles.hostTab,
                 {
-                  backgroundColor: isAllHosts ? theme.colors.surface2 : "transparent",
+                  backgroundColor: isAllHosts ? theme.colors.surface2 : theme.colors.surface1,
                 },
               ]}
             >
@@ -852,7 +862,7 @@ export function HostSessionsSidebarView({
                 onSelect={() => savePrefs({ sidebarSelectedHostId: host.serverId })}
               />
             ))}
-          </ScrollView>
+          </View>
         ) : null}
 
         {/* 2. 搜索框 + 折叠选项按钮 */}
@@ -1252,18 +1262,18 @@ const styles = StyleSheet.create({
     gap: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  hostTabsScroll: {
+  hostTabsWrap: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: 4,
-    paddingRight: 4,
+    gap: 6,
   },
   hostTab: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    paddingHorizontal: 10,
-    height: 28,
+    paddingHorizontal: 9,
+    height: 26,
     borderRadius: 7,
   },
   hostTabDot: {
