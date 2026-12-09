@@ -9,6 +9,12 @@ const hubPreferencesSchema = z.object({
   pinnedProjects: z.array(z.string()).default([]),
   /** 当前选中的项目标签（projectBucketKey），null 表示「全部」。 */
   selectedProject: z.string().nullable().default(null),
+  /** 侧边栏视图中折叠的 Host ID 列表。 */
+  sidebarCollapsedHosts: z.array(z.string()).default([]),
+  /** 侧边栏视图中折叠的项目 key 列表（hostId::projectKey）。 */
+  sidebarCollapsedProjects: z.array(z.string()).default([]),
+  /** 侧边栏视图顶部「需处理与运行中」焦点区是否折叠。 */
+  sidebarFocusCollapsed: z.boolean().default(false),
 });
 
 export type HubPreferencesValues = z.infer<typeof hubPreferencesSchema>;

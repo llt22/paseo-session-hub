@@ -17,5 +17,9 @@
   "include": [
     "**/*.ts",
     "**/*.tsx"
+  ],
+  "exclude": [
+    "paseo-plugin.d.ts",
+    "paseo-settings.d.ts"
   ]
 }

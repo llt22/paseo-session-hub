@@ -48,6 +48,9 @@ const DEFAULT_PREF_VALUES: HubPreferencesValues = {
   projectAliases: {},
   pinnedProjects: [],
   selectedProject: null,
+  sidebarCollapsedHosts: [],
+  sidebarCollapsedProjects: [],
+  sidebarFocusCollapsed: false,
 };
 
 const UNPERSISTED_PREFS: HubPrefsState = {
