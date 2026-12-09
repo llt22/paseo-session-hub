@@ -3,7 +3,7 @@
   "name": "Mainline Sidebar",
   "description": "A calm sidebar view that shows only your mainline sessions, grouped by recently active project.",
   "requirements": {
-    "paseo": ">=0.20.0"
+    "paseo": ">=0.18.0"
   },
   "translations": {
     "zh-CN": {

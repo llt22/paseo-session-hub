@@ -9,13 +9,11 @@ import {
   useHosts,
   usePaseo,
   useProjects,
-  useRpc,
   useSettings,
   useWorkspace,
   useWorkspaces,
 } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
@@ -30,7 +28,6 @@ import {
   View,
 } from "react-native";
 import { ALL_HOSTS_ID } from "../shared/constants";
-import { getProjectLabels } from "../shared/contracts";
 import {
   DEFAULT_HUB_PREFERENCES,
   type HubPreferencesValues,
@@ -869,7 +866,6 @@ export function HostSessionsSidebarView({
   const paseo = usePaseo();
   const toast = useToast();
   const prefs = useSettings(hubPreferences);
-  const fetchProjectLabels = useRpc(getProjectLabels);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [onlyActive, setOnlyActive] = useState(false);
@@ -941,25 +937,6 @@ export function HostSessionsSidebarView({
       void flushPrefsSave(next);
     },
     [flushPrefsSave, optimisticPrefs],
-  );
-
-  const { data: rpcProjectLabels } = useQuery({
-    queryKey: ["session-hub", "project-labels"],
-    queryFn: () => fetchProjectLabels({}),
-    staleTime: 60_000,
-    retry: false,
-  });
-
-  const getProjectSearchText = useCallback(
-    (projectId: string, projectName: string): string => {
-      const parts = [projectName];
-      const override = prefValues.projectAliases[projectName]?.trim();
-      if (override) parts.push(override);
-      const label = rpcProjectLabels?.labels.find((item) => item.projectId === projectId)?.label;
-      if (label) parts.push(label);
-      return parts.join(" ").toLowerCase();
-    },
-    [prefValues.projectAliases, rpcProjectLabels],
   );
 
   const sortedHosts = useMemo(() => {
@@ -1050,7 +1027,7 @@ export function HostSessionsSidebarView({
       const hostLabel = (hostLabelMap.get(agent.hostId) ?? "").toLowerCase();
       if (hostLabel.includes(queryLower)) return true;
       const meta = workspaceMetaByKey.get(agent.workspace.key);
-      const projectText = meta ? getProjectSearchText(meta.projectId, meta.projectName) : "";
+      const projectText = (meta?.projectName ?? "").toLowerCase();
       const title = (agent.title ?? "").toLowerCase();
       const cwd = (agent.cwd ?? "").toLowerCase();
       return (

@@ -2,7 +2,6 @@ import type { SettingsDefinition } from "@getpaseo/plugin";
 import { z } from "zod";
 
 const hubPreferencesSchema = z.object({
-  projectAliases: z.record(z.string(), z.string()).default({}),
   pinnedProjects: z.array(z.string()).default([]),
   /** 侧边栏视图中折叠的项目 key 列表（hostId::projectKey）。 */
   sidebarCollapsedProjects: z.array(z.string()).default([]),
@@ -15,7 +14,6 @@ const hubPreferencesSchema = z.object({
 export type HubPreferencesValues = z.infer<typeof hubPreferencesSchema>;
 
 export const DEFAULT_HUB_PREFERENCES: HubPreferencesValues = {
-  projectAliases: {},
   pinnedProjects: [],
   sidebarCollapsedProjects: [],
   sidebarSelectedHostId: null,
@@ -24,7 +22,7 @@ export const DEFAULT_HUB_PREFERENCES: HubPreferencesValues = {
 
 /**
  * Per-device preferences. `scope: "device"` keeps the document on the device running
- * the app, so each computer remembers its own host, layout choices, and project aliases.
+ * the app, so each computer remembers its own host and layout choices.
  */
 export const hubPreferences: SettingsDefinition<typeof hubPreferencesSchema> = {
   id: "hub-prefs",

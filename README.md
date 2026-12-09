@@ -21,7 +21,7 @@
 - **状态动效**：运行中会话以旋转图标指示，需处理会话以铃铛轻摇提醒，空闲与休眠会话以极轻静态圆点弱化展示。
 
 ### 3. 搜索、排序与快捷操作
-- **中英文项目搜索**：保留原始项目名展示以拉高辨识度，同时后台扫描本地 `一页纸.md`、`docs/一页纸.md`、`README.md`、`CLAUDE.md`、`AGENTS.md` 首标题及 `package.json` / `pyproject.toml` 描述并缓存（60 秒），搜索时同时匹配项目原名、中文名与会话标题。
+- **搜索**：同时匹配项目名、会话标题、工作目录与主机名。
 - **视图选项**：右上角选项菜单支持切换「按项目 / 按时间」排列以及「只看运行中与需处理」筛选；顶部活跃提示条支持一键切换过滤。
 - **行级操作**：项目头悬停（手机端长按）支持新建工作区与置顶/取消置顶；会话行悬停（手机端长按）支持打开或二次确认归档。
 
@@ -49,14 +49,10 @@ paseo plugin install https://github.com/llt22/paseo-session-hub.git
 session-hub/
 ├── client/
 │   └── host-sidebar-view.tsx  # 主线边栏自定义侧边栏视图（跨端 RN 原语）
-├── server/
-│   └── project-labels.ts      # 本地项目中文名称扫描器（60 秒缓存）
 ├── shared/
 │   ├── constants.ts           # 全局常量（ALL_HOSTS_ID）
-│   ├── contracts.ts           # RPC 契约定义（projects.labels）
 │   └── settings.ts            # 设备级偏好设置 Schema（hub-prefs）
 ├── index.client.tsx           # 客户端入口（注册 addSidebarView）
-├── index.server.ts            # 服务端入口（注册项目中文名 RPC）
 ├── paseo-plugin.json          # 插件元数据（要求 Paseo >= 0.18.0）
 ├── package.json
 └── tsconfig.json
