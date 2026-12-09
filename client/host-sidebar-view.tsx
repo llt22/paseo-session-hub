@@ -292,6 +292,116 @@ function useRowHover() {
   return { hovered, onHoverIn, onHoverOut };
 }
 
+function AnimatedRowIndicator({
+  color,
+  mode,
+}: {
+  readonly color: string;
+  readonly mode: Exclude<DotAnimationMode, "static">;
+}) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    progress.setValue(0);
+    const loop =
+      mode === "pulse"
+        ? Animated.loop(
+            Animated.timing(progress, {
+              toValue: 1,
+              duration: 1000,
+              easing: Easing.linear,
+              useNativeDriver: USE_NATIVE_DRIVER,
+            }),
+          )
+        : Animated.loop(
+            Animated.sequence([
+              Animated.timing(progress, {
+                toValue: 1,
+                duration: 110,
+                easing: Easing.inOut(Easing.ease),
+                useNativeDriver: USE_NATIVE_DRIVER,
+              }),
+              Animated.timing(progress, {
+                toValue: -1,
+                duration: 160,
+                easing: Easing.inOut(Easing.ease),
+                useNativeDriver: USE_NATIVE_DRIVER,
+              }),
+              Animated.timing(progress, {
+                toValue: 0.7,
+                duration: 140,
+                easing: Easing.inOut(Easing.ease),
+                useNativeDriver: USE_NATIVE_DRIVER,
+              }),
+              Animated.timing(progress, {
+                toValue: -0.5,
+                duration: 120,
+                easing: Easing.inOut(Easing.ease),
+                useNativeDriver: USE_NATIVE_DRIVER,
+              }),
+              Animated.timing(progress, {
+                toValue: 0,
+                duration: 110,
+                easing: Easing.out(Easing.ease),
+                useNativeDriver: USE_NATIVE_DRIVER,
+              }),
+              Animated.delay(1400),
+            ]),
+          );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  }, [mode, progress]);
+
+  if (mode === "pulse") {
+    const rotate = progress.interpolate({
+      inputRange: [0, 1],
+      outputRange: ["0deg", "360deg"],
+    });
+    return (
+      <Animated.View style={{ transform: [{ rotate }] }}>
+        <Icon name="Loader2" size={13} color={color} />
+      </Animated.View>
+    );
+  }
+
+  const bellRotate = progress.interpolate({
+    inputRange: [-1, 0, 1],
+    outputRange: ["-16deg", "0deg", "16deg"],
+  });
+  return (
+    <Animated.View style={{ transform: [{ rotate: bellRotate }] }}>
+      <Icon name="Bell" size={12} color={color} />
+    </Animated.View>
+  );
+}
+
+function RowStatusIndicator({
+  color,
+  opacity,
+  mode,
+}: {
+  readonly color: string;
+  readonly opacity: number;
+  readonly mode: DotAnimationMode;
+}) {
+  if (mode === "static") {
+    return (
+      <View
+        style={{
+          width: 7,
+          height: 7,
+          borderRadius: 3.5,
+          backgroundColor: color,
+          opacity,
+        }}
+      />
+    );
+  }
+  return <AnimatedRowIndicator color={color} mode={mode} />;
+}
+
 function getAgentDotMode(kind: ClassifiedStatus): DotAnimationMode {
   if (kind === "running") return "pulse";
   if (kind === "attention") return "breathe";
@@ -404,9 +514,8 @@ function AgentRow({
         style={styles.rowMainPress}
       >
         <View style={styles.leadingSlot}>
-          <StatusDot
+          <RowStatusIndicator
             color={dotColor}
-            size={7}
             opacity={isMutedDot ? 0.22 : 1}
             mode={getAgentDotMode(kind)}
           />
