@@ -7,12 +7,13 @@ English | [简体中文](README.zh-CN.md)
 
 ![Better Sidebar](assets/screenshot-en.png)
 
-In [Paseo](https://paseo.sh), one task often turns into several agents: an agent starts helpers, and a long chat moves on to a new agent. The native sidebar lists all of them. The list keeps growing, and it gets hard to tell which ones belong together, or which one is waiting for you to approve something.
+[Paseo](https://paseo.sh)'s native sidebar lists workspaces, and your sessions sit inside them. To find a session you have to remember which workspace it is in, then open workspaces one by one.
 
-With Better Sidebar:
+Better Sidebar lists your sessions directly, grouped by project:
 
-- Each task shows as one row. The other agents it started are tucked into that row.
-- That row tells you whether the task is running or waiting for you.
+- No digging through workspaces: the session is right there, one tap opens it, and you can search session titles.
+- One row per task: helpers an agent starts, and new agents that pick up a long chat, fold into that row, so the list doesn't keep growing.
+- That row shows whether the task is running or waiting for you to approve something.
 
 ## How sessions are grouped
 

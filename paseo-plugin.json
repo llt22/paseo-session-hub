@@ -1,7 +1,7 @@
 {
   "id": "session-hub",
   "name": "Better Sidebar",
-  "description": "One row per task, so you can see at a glance which one is waiting for you.",
+  "description": "Your sessions, listed right in the sidebar. No more opening workspaces one by one to find them, and you see at a glance which one is waiting for you.",
   "media": [
     "assets/screenshot-en.png"
   ],
@@ -11,7 +11,7 @@
   "translations": {
     "zh-CN": {
       "name": "Better Sidebar",
-      "description": "一件事只显示一行，哪件事在等你，一眼就能看到。",
+      "description": "会话直接列在侧边栏，不用再一个个点开工作区去找；哪件事在等你，一眼就能看到。",
       "media": [
         "assets/screenshot-zh-CN.png"
       ]
