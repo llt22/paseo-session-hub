@@ -14,18 +14,36 @@ import {
   useWorkspace,
   useWorkspaces,
 } from "@getpaseo/plugin/client";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { ALL_HOSTS_ID } from "../shared/constants";
 import { getProjectLabels } from "../shared/contracts";
 import { type HubPreferencesValues, hubPreferences } from "../shared/settings";
 
-type StatusFilter = "all" | "running" | "attention";
 type SidebarSortMode = "grouped" | "activity";
 type ClassifiedStatus = "attention" | "running" | "idle" | "closed";
 
 const HAS_CHINESE_RE = /[\u4e00-\u9fff]/;
+const RECENT_PROJECT_LIMIT = 6;
+
+const PROJECT_BADGE_COLORS = [
+  "#5B7CFA",
+  "#2F9E77",
+  "#D97736",
+  "#9B6DF3",
+  "#3898B8",
+  "#C75C7A",
+] as const;
 
 const DEFAULT_SIDEBAR_PREFS: HubPreferencesValues = {
   selectedHostId: null,
@@ -64,13 +82,12 @@ function getAgentBadgeText(agent: PluginAgentSnapshot): string | null {
   if (agent.attentionReason === "permission") return "待授权";
   if (agent.status === "error" || agent.attentionReason === "error") return "报错";
   if (kind === "attention") return "待查看";
-  if (agent.status === "initializing") return "初始化";
-  return "运行中";
+  return null;
 }
 
-function matchesStatusFilter(agent: PluginAgentSnapshot, filter: StatusFilter): boolean {
-  if (filter === "all") return true;
-  return classifyAgentStatus(agent) === filter;
+function stripMainSuffix(title: string): string {
+  const stripped = title.replace(/\s*[·•]\s*主\s*$/, "").trim();
+  return stripped.length > 0 ? stripped : title;
 }
 
 function formatCompactTime(iso: string): string {
@@ -111,12 +128,51 @@ function getHostStatusColor(
   return colors.foregroundMuted;
 }
 
+function getProjectBadgeColor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  }
+  return PROJECT_BADGE_COLORS[Math.abs(hash) % PROJECT_BADGE_COLORS.length]!;
+}
+
+function getProjectInitial(displayName: string): string {
+  const trimmed = displayName.trim();
+  if (!trimmed) return "P";
+  return trimmed.slice(0, 1).toUpperCase();
+}
+
 interface WorkspaceProjectMeta {
   readonly hostId: string;
   readonly projectKey: string;
   readonly projectId: string;
   readonly projectName: string;
 }
+
+interface ProjectBucketData {
+  readonly bucketKey: string;
+  readonly hostId: string;
+  readonly hostLabel: string;
+  readonly projectKey: string;
+  readonly projectId: string;
+  readonly projectName: string;
+  readonly displayName: string;
+  readonly projectRef: ProjectRef | null;
+  readonly pinned: boolean;
+  readonly hasActive: boolean;
+  readonly agents: AgentRef[];
+}
+
+type ActionMenuTarget =
+  | { readonly type: "agent"; readonly reference: AgentRef; readonly title: string }
+  | {
+      readonly type: "project";
+      readonly bucketKey: string;
+      readonly projectName: string;
+      readonly displayName: string;
+      readonly pinned: boolean;
+      readonly projectRef: ProjectRef | null;
+    };
 
 interface AgentRowProps {
   readonly reference: AgentRef;
@@ -127,6 +183,7 @@ interface AgentRowProps {
   readonly childRefs?: readonly AgentRef[];
   readonly isChildrenExpanded?: boolean;
   readonly onToggleChildren?: () => void;
+  readonly onOpenMenu: (target: ActionMenuTarget) => void;
   readonly indented?: boolean;
 }
 
@@ -139,6 +196,7 @@ function AgentRow({
   childRefs,
   isChildrenExpanded,
   onToggleChildren,
+  onOpenMenu,
   indented = false,
 }: AgentRowProps) {
   const agent = useAgent(reference);
@@ -146,35 +204,7 @@ function AgentRow({
     title: ws.title,
     name: ws.name,
   }));
-  const paseo = usePaseo();
-  const [confirmArchive, setConfirmArchive] = useState(false);
-  const [archiving, setArchiving] = useState(false);
-  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
-    };
-  }, []);
-
-  const handleArchivePress = useCallback(async () => {
-    if (archiving) return;
-    if (!confirmArchive) {
-      setConfirmArchive(true);
-      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
-      resetTimerRef.current = setTimeout(() => setConfirmArchive(false), 3000);
-      return;
-    }
-    if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
-    setArchiving(true);
-    try {
-      await paseo.agents.ref(reference).archive();
-    } catch {
-      setConfirmArchive(false);
-    } finally {
-      setArchiving(false);
-    }
-  }, [archiving, confirmArchive, paseo, reference]);
+  const [hovered, setHovered] = useState(false);
 
   if (!agent) return null;
 
@@ -185,29 +215,41 @@ function AgentRow({
   const badgeText = getAgentBadgeText(agent);
   const rawTitle =
     agent.title?.trim() || workspace?.title?.trim() || workspace?.name || "未命名会话";
-  const title = agent.parentAgent && !indented ? `↳ ${rawTitle}` : rawTitle;
+  const title = stripMainSuffix(rawTitle);
   const timeText = formatCompactTime(agent.lastActivityAt);
   const childCount = childRefs?.length ?? 0;
+
+  const openAgentMenu = () =>
+    onOpenMenu({
+      type: "agent",
+      reference,
+      title,
+    });
 
   return (
     <View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`打开会话 ${rawTitle}`}
+        accessibilityLabel={`打开会话 ${title}`}
         onPress={() => navigation.openAgent(reference)}
+        onLongPress={openAgentMenu}
+        onHoverIn={() => setHovered(true)}
+        onHoverOut={() => setHovered(false)}
         style={({ pressed }) => [
           styles.agentRow,
           indented && styles.agentRowIndented,
           isActive && { backgroundColor: theme.colors.surface2 },
-          pressed && !isActive && { backgroundColor: theme.colors.surface1 },
+          (pressed || (hovered && !isActive)) && { backgroundColor: theme.colors.surface1 },
         ]}
       >
-        <View
-          style={[
-            styles.statusDot,
-            { backgroundColor: dotColor, opacity: isMutedDot ? 0.3 : 1 },
-          ]}
-        />
+        <View style={styles.leadingSlot}>
+          <View
+            style={[
+              styles.statusDot,
+              { backgroundColor: dotColor, opacity: isMutedDot ? 0.28 : 1 },
+            ]}
+          />
+        </View>
 
         <View style={styles.agentTextWrap}>
           <Text
@@ -252,44 +294,26 @@ function AgentRow({
                 onToggleChildren();
               }}
               hitSlop={4}
-              style={[styles.childBadge, { backgroundColor: theme.colors.surface1 }]}
+              style={styles.childToggleBtn}
             >
-              <Text style={[styles.childBadgeText, { color: theme.colors.foregroundMuted }]}>
-                {isChildrenExpanded ? `▾${childCount}` : `+${childCount}`}
+              <Text style={[styles.childToggleText, { color: theme.colors.foregroundMuted }]}>
+                {isChildrenExpanded ? `▾ ${childCount}` : `▸ ${childCount}`}
               </Text>
             </Pressable>
           ) : null}
 
-          {isActive || confirmArchive ? (
+          {hovered ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={confirmArchive ? "确认归档会话" : "归档会话"}
+              accessibilityLabel={`会话 ${title} 操作菜单`}
               onPress={(e) => {
                 e.stopPropagation?.();
-                void handleArchivePress();
+                openAgentMenu();
               }}
-              hitSlop={4}
-              style={[
-                styles.archivePill,
-                {
-                  backgroundColor: confirmArchive
-                    ? theme.colors.statusDanger
-                    : theme.colors.surface1,
-                },
-              ]}
+              hitSlop={6}
+              style={styles.rowMenuBtn}
             >
-              <Text
-                style={[
-                  styles.archivePillText,
-                  {
-                    color: confirmArchive
-                      ? theme.colors.accentForeground
-                      : theme.colors.foregroundMuted,
-                  },
-                ]}
-              >
-                {archiving ? "…" : confirmArchive ? "确认归档" : "归档"}
-              </Text>
+              <Icon name="MoreHorizontal" size={14} color={theme.colors.foregroundMuted} />
             </Pressable>
           ) : timeText ? (
             <Text style={[styles.timeText, { color: theme.colors.foregroundMuted }]}>
@@ -308,86 +332,13 @@ function AgentRow({
               activeAgentKey={activeAgentKey}
               navigation={navigation}
               theme={theme}
+              onOpenMenu={onOpenMenu}
               indented
             />
           ))}
         </View>
       ) : null}
     </View>
-  );
-}
-
-interface HostTabButtonProps {
-  readonly host: PluginHostSummary;
-  readonly selected: boolean;
-  readonly onlyMain: boolean;
-  readonly theme: PluginSidebarViewProps["theme"];
-  readonly onSelect: () => void;
-}
-
-function HostTabButton({ host, selected, onlyMain, theme, onSelect }: HostTabButtonProps) {
-  const hostFilter = useMemo(() => [host.serverId], [host.serverId]);
-  const count = useAgents({
-    hosts: hostFilter,
-    where: (agent) => !agent.background && (!onlyMain || agent.parentAgent === null),
-  }).length;
-  const attentionCount = useAgents({
-    hosts: hostFilter,
-    where: (agent) =>
-      !agent.background &&
-      (!onlyMain || agent.parentAgent === null) &&
-      classifyAgentStatus(agent) === "attention",
-  }).length;
-  const runningCount = useAgents({
-    hosts: hostFilter,
-    where: (agent) =>
-      !agent.background &&
-      (!onlyMain || agent.parentAgent === null) &&
-      classifyAgentStatus(agent) === "running",
-  }).length;
-
-  const dotColor =
-    attentionCount > 0
-      ? theme.colors.statusWarning
-      : runningCount > 0
-        ? theme.colors.statusSuccess
-        : getHostStatusColor(host.status, theme.colors);
-
-  return (
-    <Pressable
-      accessibilityRole="tab"
-      accessibilityState={{ selected }}
-      accessibilityLabel={`切换到主机 ${host.label}`}
-      onPress={onSelect}
-      style={[
-        styles.hostTab,
-        {
-          backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
-        },
-      ]}
-    >
-      <View
-        style={[
-          styles.hostTabDot,
-          { backgroundColor: dotColor, opacity: host.status === "online" ? 1 : 0.35 },
-        ]}
-      />
-      <Text
-        numberOfLines={1}
-        style={[
-          styles.hostTabText,
-          {
-            color: selected ? theme.colors.foreground : theme.colors.foregroundMuted,
-            fontWeight: selected ? "600" : "400",
-          },
-        ]}
-      >
-        {host.label}
-      </Text>
-      {count > 0 ? (
-        <Text style={[styles.hostTabCount, { color: theme.colors.foregroundMuted }]}>{count}</Text>
-      ) : null}
-    </Pressable>
   );
 }
 
@@ -401,6 +352,7 @@ interface FlatAgentRowProps {
   readonly childRefs?: readonly AgentRef[];
   readonly isChildrenExpanded?: boolean;
   readonly onToggleChildren?: () => void;
+  readonly onOpenMenu: (target: ActionMenuTarget) => void;
   readonly formatProjectName: (projectId: string, projectName: string) => string;
 }
 
@@ -414,6 +366,7 @@ function FlatAgentRow({
   childRefs,
   isChildrenExpanded,
   onToggleChildren,
+  onOpenMenu,
   formatProjectName,
 }: FlatAgentRowProps) {
   const agent = useAgent(reference);
@@ -443,7 +396,212 @@ function FlatAgentRow({
       childRefs={childRefs}
       isChildrenExpanded={isChildrenExpanded}
       onToggleChildren={onToggleChildren}
+      onOpenMenu={onOpenMenu}
     />
+  );
+}
+
+interface HostMenuItemProps {
+  readonly host: PluginHostSummary;
+  readonly selected: boolean;
+  readonly theme: PluginSidebarViewProps["theme"];
+  readonly onSelect: () => void;
+}
+
+function HostMenuItem({ host, selected, theme, onSelect }: HostMenuItemProps) {
+  const hostFilter = useMemo(() => [host.serverId], [host.serverId]);
+  const totalCount = useAgents({
+    hosts: hostFilter,
+    where: (agent) => !agent.background && agent.parentAgent === null,
+  }).length;
+  const attentionCount = useAgents({
+    hosts: hostFilter,
+    where: (agent) =>
+      !agent.background &&
+      agent.parentAgent === null &&
+      classifyAgentStatus(agent) === "attention",
+  }).length;
+  const runningCount = useAgents({
+    hosts: hostFilter,
+    where: (agent) =>
+      !agent.background &&
+      agent.parentAgent === null &&
+      classifyAgentStatus(agent) === "running",
+  }).length;
+
+  const dotColor = getHostStatusColor(host.status, theme.colors);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onSelect}
+      style={({ pressed }) => [
+        styles.popoverRow,
+        selected && { backgroundColor: theme.colors.surface2 },
+        pressed && !selected && { backgroundColor: theme.colors.surface1 },
+      ]}
+    >
+      <View
+        style={[
+          styles.hostMenuDot,
+          { backgroundColor: dotColor, opacity: host.status === "online" ? 1 : 0.35 },
+        ]}
+      />
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.popoverRowTitle,
+          { color: theme.colors.foreground, fontWeight: selected ? "600" : "400" },
+        ]}
+      >
+        {host.label}
+      </Text>
+      {attentionCount > 0 ? (
+        <Text style={[styles.popoverBadge, { color: theme.colors.statusWarning }]}>
+          {attentionCount} 待处理
+        </Text>
+      ) : runningCount > 0 ? (
+        <Text style={[styles.popoverBadge, { color: theme.colors.statusSuccess }]}>
+          {runningCount} 运行中
+        </Text>
+      ) : null}
+      <Text style={[styles.popoverCount, { color: theme.colors.foregroundMuted }]}>
+        {totalCount}
+      </Text>
+    </Pressable>
+  );
+}
+
+interface ProjectSectionProps {
+  readonly bucket: ProjectBucketData;
+  readonly showHostTag: boolean;
+  readonly collapsed: boolean;
+  readonly activeAgentKey: string | null;
+  readonly navigation: PluginSidebarViewProps["navigation"];
+  readonly theme: PluginSidebarViewProps["theme"];
+  readonly childrenMap: ReadonlyMap<string, readonly AgentRef[]>;
+  readonly expandedParents: ReadonlySet<string>;
+  readonly onToggleCollapse: () => void;
+  readonly onToggleParent: (parentKey: string) => void;
+  readonly onOpenMenu: (target: ActionMenuTarget) => void;
+}
+
+function ProjectSection({
+  bucket,
+  showHostTag,
+  collapsed,
+  activeAgentKey,
+  navigation,
+  theme,
+  childrenMap,
+  expandedParents,
+  onToggleCollapse,
+  onToggleParent,
+  onOpenMenu,
+}: ProjectSectionProps) {
+  const [hovered, setHovered] = useState(false);
+  const badgeBg = getProjectBadgeColor(bucket.projectName);
+  const initial = getProjectInitial(bucket.displayName);
+
+  const openProjectMenu = () =>
+    onOpenMenu({
+      type: "project",
+      bucketKey: bucket.bucketKey,
+      projectName: bucket.projectName,
+      displayName: bucket.displayName,
+      pinned: bucket.pinned,
+      projectRef: bucket.projectRef,
+    });
+
+  return (
+    <View style={styles.projectGroup}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${collapsed ? "展开" : "折叠"}项目 ${bucket.displayName}`}
+        onPress={onToggleCollapse}
+        onLongPress={openProjectMenu}
+        onHoverIn={() => setHovered(true)}
+        onHoverOut={() => setHovered(false)}
+        style={({ pressed }) => [
+          styles.projectHeader,
+          (pressed || hovered) && { backgroundColor: theme.colors.surface1 },
+        ]}
+      >
+        <View style={styles.leadingSlot}>
+          <View style={[styles.projectBadge, { backgroundColor: badgeBg }]}>
+            <Text style={styles.projectBadgeText}>{initial}</Text>
+          </View>
+        </View>
+
+        <Text
+          numberOfLines={1}
+          style={[styles.projectName, { color: theme.colors.foregroundMuted }]}
+        >
+          {bucket.displayName}
+        </Text>
+
+        {showHostTag && bucket.hostLabel ? (
+          <Text numberOfLines={1} style={[styles.projectHostTag, { color: theme.colors.foregroundMuted }]}>
+            {bucket.hostLabel}
+          </Text>
+        ) : null}
+
+        <View style={styles.projectRight}>
+          {hovered ? (
+            <View style={styles.projectHoverActions}>
+              {bucket.projectRef ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`在 ${bucket.displayName} 中新建工作区`}
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    navigation.openProject(bucket.projectRef!);
+                  }}
+                  hitSlop={6}
+                  style={styles.rowMenuBtn}
+                >
+                  <Icon name="Plus" size={14} color={theme.colors.foregroundMuted} />
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`项目 ${bucket.displayName} 菜单`}
+                onPress={(e) => {
+                  e.stopPropagation?.();
+                  openProjectMenu();
+                }}
+                hitSlop={6}
+                style={styles.rowMenuBtn}
+              >
+                <Icon name="MoreHorizontal" size={14} color={theme.colors.foregroundMuted} />
+              </Pressable>
+            </View>
+          ) : collapsed ? (
+            <Text style={[styles.collapsedCount, { color: theme.colors.foregroundMuted }]}>
+              {bucket.agents.length}
+            </Text>
+          ) : null}
+        </View>
+      </Pressable>
+
+      {!collapsed ? (
+        <View style={styles.projectAgentsList}>
+          {bucket.agents.map((agentRef) => (
+            <AgentRow
+              key={agentRef.key}
+              reference={agentRef}
+              activeAgentKey={activeAgentKey}
+              navigation={navigation}
+              theme={theme}
+              childRefs={childrenMap.get(agentRef.key)}
+              isChildrenExpanded={expandedParents.has(agentRef.key)}
+              onToggleChildren={() => onToggleParent(agentRef.key)}
+              onOpenMenu={onOpenMenu}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -457,19 +615,19 @@ export function HostSessionsSidebarView({
   const prefs = useSettings(hubPreferences);
   const fetchProjectLabels = useRpc(getProjectLabels);
 
+  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [optionsOpen, setOptionsOpen] = useState(false);
-  const [expandedParents, setExpandedParents] = useState<ReadonlySet<string>>(() => new Set());
+  const [onlyActive, setOnlyActive] = useState(false);
+  const [olderExpanded, setOlderExpanded] = useState(false);
+  const [hostMenuOpen, setHostMenuOpen] = useState(false);
+  const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
+  const [actionMenu, setActionMenu] = useState<ActionMenuTarget | null>(null);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [confirmSweep, setConfirmSweep] = useState(false);
   const [sweeping, setSweeping] = useState(false);
-  const sweepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (sweepTimerRef.current) clearTimeout(sweepTimerRef.current);
-    };
-  }, []);
+  const [expandedParents, setExpandedParents] = useState<ReadonlySet<string>>(() => new Set());
+  const searchInputRef = useRef<TextInput | null>(null);
 
   const prefValues = prefs.status === "ready" ? prefs.values : DEFAULT_SIDEBAR_PREFS;
 
@@ -480,6 +638,22 @@ export function HostSessionsSidebarView({
     },
     [prefs],
   );
+
+  useEffect(() => {
+    if (searchOpen) {
+      const timer = setTimeout(() => searchInputRef.current?.focus(), 40);
+      return () => clearTimeout(timer);
+    }
+  }, [searchOpen]);
+
+  useEffect(() => {
+    setConfirmArchive(false);
+    setArchiving(false);
+  }, [actionMenu]);
+
+  useEffect(() => {
+    if (!optionsMenuOpen) setConfirmSweep(false);
+  }, [optionsMenuOpen]);
 
   const { data: rpcProjectLabels } = useQuery({
     queryKey: ["session-hub", "project-labels"],
@@ -526,15 +700,20 @@ export function HostSessionsSidebarView({
   }, [hosts, prefValues.sidebarSelectedHostId]);
 
   const isAllHosts = selectedHostId === ALL_HOSTS_ID;
+  const currentHost = useMemo(
+    () => (isAllHosts ? null : hosts.find((h) => h.serverId === selectedHostId) ?? null),
+    [hosts, isAllHosts, selectedHostId],
+  );
   const hostFilter = useMemo(
     () => (isAllHosts ? undefined : [selectedHostId]),
     [isAllHosts, selectedHostId],
   );
 
-  const onlyMain = prefValues.sidebarOnlyMain;
   const sortMode: SidebarSortMode = prefValues.sidebarSortMode;
   const queryLower = searchQuery.trim().toLowerCase();
+  const isSearching = queryLower.length > 0;
 
+  // 搜索时自动放宽范围或保持当前主机，若在单主机搜不到提供跨主机入口
   const projectRefs = useProjects({ hosts: hostFilter });
   const workspaceGroups = useWorkspaces({
     hosts: hostFilter,
@@ -571,30 +750,32 @@ export function HostSessionsSidebarView({
   }, [workspaceGroups]);
 
   const allHostsTotalCount = useAgents({
-    where: (agent) => !agent.background && (!onlyMain || agent.parentAgent === null),
+    where: (agent) => !agent.background && agent.parentAgent === null,
   }).length;
 
-  const scopedTotalCount = useAgents({
-    hosts: hostFilter,
-    where: (agent) => !agent.background && (!onlyMain || agent.parentAgent === null),
-  }).length;
+  const otherHostHasAttention = useAgents({
+    where: (agent) =>
+      !agent.background &&
+      agent.parentAgent === null &&
+      !isAllHosts &&
+      agent.hostId !== selectedHostId &&
+      classifyAgentStatus(agent) === "attention",
+  }).length > 0;
 
   const runningRefs = useAgents({
     hosts: hostFilter,
     where: (agent) =>
       !agent.background &&
-      (!onlyMain || agent.parentAgent === null) &&
+      agent.parentAgent === null &&
       classifyAgentStatus(agent) === "running",
-    orderBy: ["lastActivityAt", "desc"],
   });
 
   const attentionRefs = useAgents({
     hosts: hostFilter,
     where: (agent) =>
       !agent.background &&
-      (!onlyMain || agent.parentAgent === null) &&
+      agent.parentAgent === null &&
       classifyAgentStatus(agent) === "attention",
-    orderBy: ["lastActivityAt", "desc"],
   });
 
   const closedSubSessionRefs = useAgents({
@@ -617,6 +798,13 @@ export function HostSessionsSidebarView({
     }
     return map;
   }, [childrenByParent]);
+
+  const activeKeySet = useMemo(() => {
+    const set = new Set<string>();
+    for (const ref of attentionRefs) set.add(ref.key);
+    for (const ref of runningRefs) set.add(ref.key);
+    return set;
+  }, [attentionRefs, runningRefs]);
 
   const matchesSearch = useCallback(
     (agent: PluginAgentSnapshot): boolean => {
@@ -642,21 +830,27 @@ export function HostSessionsSidebarView({
 
   const flatAgentRefs = useAgents({
     hosts: hostFilter,
-    where: (agent) =>
-      !agent.background &&
-      (!onlyMain || agent.parentAgent === null) &&
-      matchesStatusFilter(agent, statusFilter) &&
-      matchesSearch(agent),
+    where: (agent) => {
+      if (agent.background || agent.parentAgent !== null) return false;
+      if (onlyActive) {
+        const kind = classifyAgentStatus(agent);
+        if (kind !== "attention" && kind !== "running") return false;
+      }
+      return matchesSearch(agent);
+    },
     orderBy: ["lastActivityAt", "desc"],
   });
 
   const groupedByWorkspace = useAgents({
     hosts: hostFilter,
-    where: (agent) =>
-      !agent.background &&
-      (!onlyMain || agent.parentAgent === null) &&
-      matchesStatusFilter(agent, statusFilter) &&
-      matchesSearch(agent),
+    where: (agent) => {
+      if (agent.background || agent.parentAgent !== null) return false;
+      if (onlyActive) {
+        const kind = classifyAgentStatus(agent);
+        if (kind !== "attention" && kind !== "running") return false;
+      }
+      return matchesSearch(agent);
+    },
     orderBy: ["lastActivityAt", "desc"],
     groupBy: (agent) => agent.workspace.key,
   });
@@ -667,56 +861,12 @@ export function HostSessionsSidebarView({
     [prefValues.sidebarCollapsedProjects],
   );
 
-  const focusRefs = useMemo(() => {
-    const seen = new Set<string>();
-    const list: AgentRef[] = [];
-    for (const ref of attentionRefs) {
-      seen.add(ref.key);
-      list.push(ref);
-    }
-    for (const ref of runningRefs) {
-      if (!seen.has(ref.key)) {
-        seen.add(ref.key);
-        list.push(ref);
-      }
-    }
-    return list;
-  }, [attentionRefs, runningRefs]);
-
-  const hasFilterOrSearch = statusFilter !== "all" || queryLower.length > 0;
-  const showFocusSection =
-    sortMode === "grouped" && !hasFilterOrSearch && focusRefs.length > 0;
-
-  const focusKeySet = useMemo(
-    () => (showFocusSection ? new Set(focusRefs.map((ref) => ref.key)) : null),
-    [focusRefs, showFocusSection],
-  );
-
-  const projectBuckets = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        readonly bucketKey: string;
-        readonly hostId: string;
-        readonly hostLabel: string;
-        readonly projectKey: string;
-        readonly projectId: string;
-        readonly projectName: string;
-        readonly displayName: string;
-        readonly projectRef: ProjectRef | null;
-        readonly pinned: boolean;
-        readonly agents: AgentRef[];
-      }
-    >();
+  const { pinnedBuckets, recentBuckets, olderBuckets } = useMemo(() => {
+    const map = new Map<string, ProjectBucketData>();
 
     for (const wsGroup of groupedByWorkspace) {
-      const visibleItems = focusKeySet
-        ? wsGroup.items.filter((ref) => !focusKeySet.has(ref.key))
-        : wsGroup.items;
-      if (visibleItems.length === 0) continue;
-
       const meta = workspaceMetaByKey.get(wsGroup.key);
-      const hostId = meta?.hostId ?? visibleItems[0]?.hostId ?? "";
+      const hostId = meta?.hostId ?? wsGroup.items[0]?.hostId ?? "";
       const projectKey = meta?.projectKey ?? `orphan:${wsGroup.key}`;
       const projectId = meta?.projectId ?? "";
       const projectName = meta?.projectName ?? "其他工作区";
@@ -736,27 +886,51 @@ export function HostSessionsSidebarView({
           displayName,
           projectRef: projectRefByKey.get(projectKey) ?? null,
           pinned,
+          hasActive: false,
           agents: [],
         };
         map.set(projectKey, bucket);
       }
 
-      for (const ref of visibleItems) {
+      for (const ref of wsGroup.items) {
         bucket.agents.push(ref);
+        if (activeKeySet.has(ref.key)) {
+          bucket = { ...bucket, hasActive: true };
+          map.set(projectKey, bucket);
+        }
       }
     }
 
-    const list = Array.from(map.values());
-    list.sort((a, b) => {
-      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-      return 0;
-    });
-    return list;
+    const pinnedList: ProjectBucketData[] = [];
+    const regularList: ProjectBucketData[] = [];
+    for (const bucket of map.values()) {
+      if (bucket.pinned) pinnedList.push(bucket);
+      else regularList.push(bucket);
+    }
+
+    // 筛选或搜索状态下全部作为活跃列表直出，不折叠进「更早的项目」
+    if (isSearching || onlyActive) {
+      return { pinnedBuckets: pinnedList, recentBuckets: regularList, olderBuckets: [] };
+    }
+
+    const recent: ProjectBucketData[] = [];
+    const older: ProjectBucketData[] = [];
+    for (const bucket of regularList) {
+      if (bucket.hasActive || recent.length < RECENT_PROJECT_LIMIT) {
+        recent.push(bucket);
+      } else {
+        older.push(bucket);
+      }
+    }
+
+    return { pinnedBuckets: pinnedList, recentBuckets: recent, olderBuckets: older };
   }, [
-    focusKeySet,
+    activeKeySet,
     formatProjectName,
     groupedByWorkspace,
     hostLabelMap,
+    isSearching,
+    onlyActive,
     pinnedSet,
     projectRefByKey,
     workspaceMetaByKey,
@@ -792,20 +966,35 @@ export function HostSessionsSidebarView({
     });
   }, []);
 
+  const handleArchiveAction = useCallback(async () => {
+    if (!actionMenu || actionMenu.type !== "agent" || archiving) return;
+    if (!confirmArchive) {
+      setConfirmArchive(true);
+      return;
+    }
+    setArchiving(true);
+    try {
+      await paseo.agents.ref(actionMenu.reference).archive();
+      setActionMenu(null);
+    } catch {
+      setConfirmArchive(false);
+    } finally {
+      setArchiving(false);
+    }
+  }, [actionMenu, archiving, confirmArchive, paseo]);
+
   const handleSweepSubSessions = useCallback(async () => {
     if (sweeping || closedSubSessionRefs.length === 0) return;
     if (!confirmSweep) {
       setConfirmSweep(true);
-      if (sweepTimerRef.current) clearTimeout(sweepTimerRef.current);
-      sweepTimerRef.current = setTimeout(() => setConfirmSweep(false), 3500);
       return;
     }
-    if (sweepTimerRef.current) clearTimeout(sweepTimerRef.current);
     setSweeping(true);
     try {
       await Promise.allSettled(
         closedSubSessionRefs.map((ref) => paseo.agents.ref(ref).archive()),
       );
+      setOptionsMenuOpen(false);
     } finally {
       setSweeping(false);
       setConfirmSweep(false);
@@ -813,178 +1002,417 @@ export function HostSessionsSidebarView({
   }, [closedSubSessionRefs, confirmSweep, paseo, sweeping]);
 
   const activeAgentKey = active.agent?.key ?? null;
-  const hasNonDefaultOptions = sortMode !== "grouped" || !onlyMain;
-  const showStatusBar =
-    statusFilter !== "all" || runningRefs.length > 0 || attentionRefs.length > 0;
+  const activeCount = attentionRefs.length + runningRefs.length;
+  const hasAnyProjects =
+    pinnedBuckets.length > 0 || recentBuckets.length > 0 || olderBuckets.length > 0;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.surface0 }]}>
-      {/* 顶部控制区：主机换行完整展示，不横向遮挡 */}
-      <View style={[styles.topBar, { borderBottomColor: theme.colors.border }]}>
-        {/* 1. 主机 Tab（自动换行平铺，每台主机完整可见） */}
-        {sortedHosts.length > 1 ? (
-          <View style={styles.hostTabsWrap}>
-            <Pressable
-              accessibilityRole="tab"
-              accessibilityState={{ selected: isAllHosts }}
-              accessibilityLabel="切换到全部主机"
-              onPress={() => savePrefs({ sidebarSelectedHostId: ALL_HOSTS_ID })}
-              style={[
-                styles.hostTab,
-                {
-                  backgroundColor: isAllHosts ? theme.colors.surface2 : theme.colors.surface1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.hostTabText,
-                  {
-                    color: isAllHosts ? theme.colors.foreground : theme.colors.foregroundMuted,
-                    fontWeight: isAllHosts ? "600" : "400",
-                  },
-                ]}
-              >
-                全部
-              </Text>
-              <Text style={[styles.hostTabCount, { color: theme.colors.foregroundMuted }]}>
-                {allHostsTotalCount}
-              </Text>
-            </Pressable>
+      {/* 1. 单行极简顶栏（40px）：主机下拉选择器 + 搜索 + 视图选项 */}
+      <View style={[styles.headerBar, { borderBottomColor: theme.colors.border }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="选择主机"
+          onPress={() => setHostMenuOpen(true)}
+          style={({ pressed }) => [
+            styles.hostPickerBtn,
+            { backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1 },
+          ]}
+        >
+          <View
+            style={[
+              styles.hostPickerDot,
+              {
+                backgroundColor: currentHost
+                  ? getHostStatusColor(currentHost.status, theme.colors)
+                  : theme.colors.accent,
+              },
+            ]}
+          />
+          <Text numberOfLines={1} style={[styles.hostPickerLabel, { color: theme.colors.foreground }]}>
+            {currentHost ? currentHost.label : "全部主机"}
+          </Text>
+          {otherHostHasAttention ? (
+            <View style={[styles.otherAttentionDot, { backgroundColor: theme.colors.statusWarning }]} />
+          ) : null}
+          <Icon name="ChevronDown" size={13} color={theme.colors.foregroundMuted} />
+        </Pressable>
 
-            {sortedHosts.map((host) => (
-              <HostTabButton
-                key={host.serverId}
-                host={host}
-                selected={selectedHostId === host.serverId}
-                onlyMain={onlyMain}
-                theme={theme}
-                onSelect={() => savePrefs({ sidebarSelectedHostId: host.serverId })}
-              />
-            ))}
-          </View>
-        ) : null}
+        <View style={styles.headerActions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={searchOpen ? "关闭搜索" : "搜索会话或项目"}
+            onPress={() => {
+              if (searchOpen) {
+                setSearchQuery("");
+                setSearchOpen(false);
+              } else {
+                setSearchOpen(true);
+              }
+            }}
+            style={({ pressed }) => [
+              styles.headerIconBtn,
+              (searchOpen || isSearching) && { backgroundColor: theme.colors.surface2 },
+              pressed && { backgroundColor: theme.colors.surface1 },
+            ]}
+          >
+            <Icon
+              name="Search"
+              size={15}
+              color={
+                searchOpen || isSearching
+                  ? theme.colors.foreground
+                  : theme.colors.foregroundMuted
+              }
+            />
+          </Pressable>
 
-        {/* 2. 搜索框 + 折叠选项按钮 */}
-        <View style={styles.searchRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="视图选项"
+            onPress={() => setOptionsMenuOpen(true)}
+            style={({ pressed }) => [
+              styles.headerIconBtn,
+              (sortMode !== "grouped" || onlyActive) && { backgroundColor: theme.colors.surface2 },
+              pressed && { backgroundColor: theme.colors.surface1 },
+            ]}
+          >
+            <Icon
+              name="SlidersHorizontal"
+              size={15}
+              color={
+                sortMode !== "grouped" || onlyActive
+                  ? theme.colors.foreground
+                  : theme.colors.foregroundMuted
+              }
+            />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* 按需展开的搜索框 */}
+      {searchOpen || isSearching ? (
+        <View style={[styles.searchBarWrap, { borderBottomColor: theme.colors.border }]}>
           <View style={[styles.searchBox, { backgroundColor: theme.colors.surface1 }]}>
+            <Icon name="Search" size={13} color={theme.colors.foregroundMuted} />
             <TextInput
+              ref={searchInputRef}
               value={searchQuery}
               onChangeText={setSearchQuery}
-              placeholder="搜索会话或项目..."
+              placeholder={isAllHosts ? "跨主机搜索会话或项目..." : `在 ${currentHost?.label ?? ""} 中搜索...`}
               placeholderTextColor={theme.colors.foregroundMuted}
               style={[styles.searchInput, { color: theme.colors.foreground }]}
               autoCapitalize="none"
               autoCorrect={false}
             />
-            {searchQuery.length > 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="清空搜索"
-                onPress={() => setSearchQuery("")}
-                hitSlop={6}
-                style={styles.clearBtn}
-              >
-                <Text style={[styles.clearBtnText, { color: theme.colors.foregroundMuted }]}>
-                  ×
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="关闭搜索"
+              onPress={() => {
+                setSearchQuery("");
+                setSearchOpen(false);
+              }}
+              hitSlop={6}
+            >
+              <Icon name="X" size={13} color={theme.colors.foregroundMuted} />
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {/* 轻量活跃提示条（有活跃会话或开启了「只看活跃」时显示，点击直接筛选，不抽走原列表会话） */}
+      {activeCount > 0 || onlyActive ? (
+        <View style={[styles.activeStrip, { borderBottomColor: theme.colors.border }]}>
+          <View style={styles.activeStripCounts}>
+            {attentionRefs.length > 0 ? (
+              <View style={styles.activeItem}>
+                <View style={[styles.tinyDot, { backgroundColor: theme.colors.statusWarning }]} />
+                <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
+                  {attentionRefs.length} 需处理
                 </Text>
-              </Pressable>
+              </View>
+            ) : null}
+            {runningRefs.length > 0 ? (
+              <View style={styles.activeItem}>
+                <View style={[styles.tinyDot, { backgroundColor: theme.colors.statusSuccess }]} />
+                <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
+                  {runningRefs.length} 运行中
+                </Text>
+              </View>
+            ) : null}
+            {activeCount === 0 && onlyActive ? (
+              <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
+                当前无活跃会话
+              </Text>
             ) : null}
           </View>
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="视图选项"
-            onPress={() => setOptionsOpen((v) => !v)}
+            onPress={() => setOnlyActive((v) => !v)}
             style={[
-              styles.optionsToggleBtn,
+              styles.onlyActiveBtn,
               {
-                backgroundColor: optionsOpen ? theme.colors.surface2 : theme.colors.surface1,
+                backgroundColor: onlyActive ? theme.colors.surface2 : "transparent",
               },
             ]}
           >
             <Text
               style={[
-                styles.optionsToggleText,
+                styles.onlyActiveText,
                 {
-                  color:
-                    optionsOpen || hasNonDefaultOptions
-                      ? theme.colors.foreground
-                      : theme.colors.foregroundMuted,
+                  color: onlyActive ? theme.colors.foreground : theme.colors.foregroundMuted,
+                  fontWeight: onlyActive ? "600" : "400",
                 },
               ]}
             >
-              ⋯
+              {onlyActive ? "显示全部" : "只看活跃"}
             </Text>
-            {hasNonDefaultOptions && !optionsOpen ? (
-              <View style={[styles.optionsDot, { backgroundColor: theme.colors.accent }]} />
-            ) : null}
           </Pressable>
         </View>
+      ) : null}
 
-        {/* 3. 状态快筛（有运行中/需处理或已筛选时展示） */}
-        {showStatusBar ? (
-          <View style={styles.filterRow}>
-            {(
-              [
-                { id: "all", label: "全部", count: scopedTotalCount, dot: null },
-                {
-                  id: "running",
-                  label: "运行中",
-                  count: runningRefs.length,
-                  dot: theme.colors.statusSuccess,
-                },
-                {
-                  id: "attention",
-                  label: "需处理",
-                  count: attentionRefs.length,
-                  dot: theme.colors.statusWarning,
-                },
-              ] as const
-            ).map((item) => {
-              const selected = statusFilter === item.id;
-              return (
+      {/* 2. 渐进分层主体：置顶项目 → 最近活跃项目 → 更早的项目（折叠） */}
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        {sortMode === "grouped" ? (
+          !hasAnyProjects ? (
+            <View style={styles.emptyWrap}>
+              <Text style={[styles.emptyHint, { color: theme.colors.foregroundMuted }]}>
+                {isSearching || onlyActive ? "没有匹配的会话" : "当前主机暂无活跃会话"}
+              </Text>
+              {isSearching && !isAllHosts ? (
                 <Pressable
-                  key={item.id}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected }}
-                  accessibilityLabel={`筛选 ${item.label}`}
-                  onPress={() => setStatusFilter(item.id)}
-                  style={[
-                    styles.filterTab,
-                    selected && { backgroundColor: theme.colors.surface2 },
-                  ]}
+                  onPress={() => savePrefs({ sidebarSelectedHostId: ALL_HOSTS_ID })}
+                  style={[styles.crossHostBtn, { backgroundColor: theme.colors.surface1 }]}
                 >
-                  {item.dot ? (
-                    <View style={[styles.pillDot, { backgroundColor: item.dot }]} />
-                  ) : null}
-                  <Text
-                    style={[
-                      styles.filterTabText,
-                      {
-                        color: selected ? theme.colors.foreground : theme.colors.foregroundMuted,
-                        fontWeight: selected ? "600" : "400",
-                      },
-                    ]}
-                  >
-                    {item.count > 0 || item.id === "all"
-                      ? `${item.label} ${item.count}`
-                      : item.label}
+                  <Text style={[styles.crossHostText, { color: theme.colors.foreground }]}>
+                    在全部主机中搜索
                   </Text>
                 </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
+              ) : null}
+            </View>
+          ) : (
+            <View>
+              {pinnedBuckets.length > 0 ? (
+                <View style={styles.tierBlock}>
+                  <Text style={[styles.tierLabel, { color: theme.colors.foregroundMuted }]}>
+                    已置顶
+                  </Text>
+                  {pinnedBuckets.map((bucket) => (
+                    <ProjectSection
+                      key={bucket.projectKey}
+                      bucket={bucket}
+                      showHostTag={isAllHosts}
+                      collapsed={!isSearching && !onlyActive && collapsedProjects.has(`${bucket.hostId}::${bucket.projectKey}`)}
+                      activeAgentKey={activeAgentKey}
+                      navigation={navigation}
+                      theme={theme}
+                      childrenMap={childrenMap}
+                      expandedParents={expandedParents}
+                      onToggleCollapse={() =>
+                        toggleProjectCollapsed(`${bucket.hostId}::${bucket.projectKey}`)
+                      }
+                      onToggleParent={toggleParent}
+                      onOpenMenu={setActionMenu}
+                    />
+                  ))}
+                </View>
+              ) : null}
 
-        {/* 4. 展开的视图选项面板（平时收起不占空间） */}
-        {optionsOpen ? (
-          <View style={[styles.optionsPanel, { backgroundColor: theme.colors.surface1 }]}>
-            <View style={styles.optionRow}>
-              <Text style={[styles.optionLabel, { color: theme.colors.foregroundMuted }]}>
-                排序
+              {recentBuckets.length > 0 ? (
+                <View style={styles.tierBlock}>
+                  {pinnedBuckets.length > 0 || olderBuckets.length > 0 ? (
+                    <Text style={[styles.tierLabel, { color: theme.colors.foregroundMuted }]}>
+                      最近活跃
+                    </Text>
+                  ) : null}
+                  {recentBuckets.map((bucket) => (
+                    <ProjectSection
+                      key={bucket.projectKey}
+                      bucket={bucket}
+                      showHostTag={isAllHosts}
+                      collapsed={!isSearching && !onlyActive && collapsedProjects.has(`${bucket.hostId}::${bucket.projectKey}`)}
+                      activeAgentKey={activeAgentKey}
+                      navigation={navigation}
+                      theme={theme}
+                      childrenMap={childrenMap}
+                      expandedParents={expandedParents}
+                      onToggleCollapse={() =>
+                        toggleProjectCollapsed(`${bucket.hostId}::${bucket.projectKey}`)
+                      }
+                      onToggleParent={toggleParent}
+                      onOpenMenu={setActionMenu}
+                    />
+                  ))}
+                </View>
+              ) : null}
+
+              {olderBuckets.length > 0 ? (
+                <View style={styles.tierBlock}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setOlderExpanded((v) => !v)}
+                    style={({ pressed }) => [
+                      styles.olderToggleRow,
+                      pressed && { backgroundColor: theme.colors.surface1 },
+                    ]}
+                  >
+                    <View style={styles.leadingSlot}>
+                      <Icon
+                        name={olderExpanded ? "ChevronDown" : "ChevronRight"}
+                        size={14}
+                        color={theme.colors.foregroundMuted}
+                      />
+                    </View>
+                    <Text style={[styles.olderToggleText, { color: theme.colors.foregroundMuted }]}>
+                      更早的项目
+                    </Text>
+                    <Text style={[styles.collapsedCount, { color: theme.colors.foregroundMuted }]}>
+                      {olderBuckets.length}
+                    </Text>
+                  </Pressable>
+
+                  {olderExpanded
+                    ? olderBuckets.map((bucket) => (
+                        <ProjectSection
+                          key={bucket.projectKey}
+                          bucket={bucket}
+                          showHostTag={isAllHosts}
+                          collapsed={collapsedProjects.has(`${bucket.hostId}::${bucket.projectKey}`)}
+                          activeAgentKey={activeAgentKey}
+                          navigation={navigation}
+                          theme={theme}
+                          childrenMap={childrenMap}
+                          expandedParents={expandedParents}
+                          onToggleCollapse={() =>
+                            toggleProjectCollapsed(`${bucket.hostId}::${bucket.projectKey}`)
+                          }
+                          onToggleParent={toggleParent}
+                          onOpenMenu={setActionMenu}
+                        />
+                      ))
+                    : null}
+                </View>
+              ) : null}
+            </View>
+          )
+        ) : flatAgentRefs.length === 0 ? (
+          <View style={styles.emptyWrap}>
+            <Text style={[styles.emptyHint, { color: theme.colors.foregroundMuted }]}>
+              {isSearching || onlyActive ? "没有匹配的会话" : "当前主机暂无活跃会话"}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.flatList}>
+            {flatAgentRefs.map((ref) => (
+              <FlatAgentRow
+                key={ref.key}
+                reference={ref}
+                showHost={isAllHosts}
+                hostLabel={hostLabelMap.get(ref.hostId) ?? ref.hostId}
+                activeAgentKey={activeAgentKey}
+                navigation={navigation}
+                theme={theme}
+                childRefs={childrenMap.get(ref.key)}
+                isChildrenExpanded={expandedParents.has(ref.key)}
+                onToggleChildren={() => toggleParent(ref.key)}
+                onOpenMenu={setActionMenu}
+                formatProjectName={formatProjectName}
+              />
+            ))}
+          </View>
+        )}
+      </ScrollView>
+
+      {/* 覆盖浮层 1：主机选择菜单 */}
+      <Modal
+        transparent
+        visible={hostMenuOpen}
+        animationType="fade"
+        onRequestClose={() => setHostMenuOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setHostMenuOpen(false)}>
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: theme.colors.surface0,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: theme.colors.foregroundMuted }]}>
+              选择主机
+            </Text>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                savePrefs({ sidebarSelectedHostId: ALL_HOSTS_ID });
+                setHostMenuOpen(false);
+              }}
+              style={({ pressed }) => [
+                styles.popoverRow,
+                isAllHosts && { backgroundColor: theme.colors.surface2 },
+                pressed && !isAllHosts && { backgroundColor: theme.colors.surface1 },
+              ]}
+            >
+              <View style={[styles.hostMenuDot, { backgroundColor: theme.colors.accent }]} />
+              <Text
+                style={[
+                  styles.popoverRowTitle,
+                  { color: theme.colors.foreground, fontWeight: isAllHosts ? "600" : "400" },
+                ]}
+              >
+                全部主机
               </Text>
-              <View style={styles.optionPills}>
+              <Text style={[styles.popoverCount, { color: theme.colors.foregroundMuted }]}>
+                {allHostsTotalCount}
+              </Text>
+            </Pressable>
+
+            {sortedHosts.map((host) => (
+              <HostMenuItem
+                key={host.serverId}
+                host={host}
+                selected={selectedHostId === host.serverId}
+                theme={theme}
+                onSelect={() => {
+                  savePrefs({ sidebarSelectedHostId: host.serverId });
+                  setHostMenuOpen(false);
+                }}
+              />
+            ))}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* 覆盖浮层 2：视图选项菜单 */}
+      <Modal
+        transparent
+        visible={optionsMenuOpen}
+        animationType="fade"
+        onRequestClose={() => setOptionsMenuOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setOptionsMenuOpen(false)}>
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: theme.colors.surface0,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: theme.colors.foregroundMuted }]}>
+              视图选项
+            </Text>
+
+            <View style={styles.optionRow}>
+              <Text style={[styles.optionLabel, { color: theme.colors.foreground }]}>排列方式</Text>
+              <View style={[styles.segmentGroup, { backgroundColor: theme.colors.surface1 }]}>
                 {(
                   [
                     { id: "grouped", label: "按项目" },
@@ -995,15 +1423,18 @@ export function HostSessionsSidebarView({
                   return (
                     <Pressable
                       key={opt.id}
-                      onPress={() => savePrefs({ sidebarSortMode: opt.id })}
+                      onPress={() => {
+                        savePrefs({ sidebarSortMode: opt.id });
+                        setOptionsMenuOpen(false);
+                      }}
                       style={[
-                        styles.optionPill,
+                        styles.segmentBtn,
                         selected && { backgroundColor: theme.colors.surface2 },
                       ]}
                     >
                       <Text
                         style={[
-                          styles.optionPillText,
+                          styles.segmentText,
                           {
                             color: selected
                               ? theme.colors.foreground
@@ -1020,62 +1451,48 @@ export function HostSessionsSidebarView({
               </View>
             </View>
 
-            <View style={styles.optionRow}>
-              <Text style={[styles.optionLabel, { color: theme.colors.foregroundMuted }]}>
-                范围
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setOnlyActive((v) => !v);
+                setOptionsMenuOpen(false);
+              }}
+              style={({ pressed }) => [
+                styles.popoverRow,
+                pressed && { backgroundColor: theme.colors.surface1 },
+              ]}
+            >
+              <Icon
+                name={onlyActive ? "CheckSquare" : "Square"}
+                size={15}
+                color={onlyActive ? theme.colors.accent : theme.colors.foregroundMuted}
+              />
+              <Text style={[styles.popoverRowTitle, { color: theme.colors.foreground }]}>
+                只看运行中与需处理
               </Text>
-              <View style={styles.optionPills}>
-                {(
-                  [
-                    { value: true, label: "仅主线" },
-                    { value: false, label: "全部会话" },
-                  ] as const
-                ).map((opt) => {
-                  const selected = onlyMain === opt.value;
-                  return (
-                    <Pressable
-                      key={opt.label}
-                      onPress={() => savePrefs({ sidebarOnlyMain: opt.value })}
-                      style={[
-                        styles.optionPill,
-                        selected && { backgroundColor: theme.colors.surface2 },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.optionPillText,
-                          {
-                            color: selected
-                              ? theme.colors.foreground
-                              : theme.colors.foregroundMuted,
-                            fontWeight: selected ? "600" : "400",
-                          },
-                        ]}
-                      >
-                        {opt.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+            </Pressable>
 
             {closedSubSessionRefs.length > 0 ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => void handleSweepSubSessions()}
                 style={[
-                  styles.sweepRowBtn,
+                  styles.dangerActionBtn,
                   {
                     backgroundColor: confirmSweep
                       ? theme.colors.statusDanger
-                      : theme.colors.surface2,
+                      : theme.colors.surface1,
                   },
                 ]}
               >
+                <Icon
+                  name="Archive"
+                  size={14}
+                  color={confirmSweep ? theme.colors.accentForeground : theme.colors.foreground}
+                />
                 <Text
                   style={[
-                    styles.sweepRowText,
+                    styles.dangerActionText,
                     {
                       color: confirmSweep
                         ? theme.colors.accentForeground
@@ -1084,168 +1501,136 @@ export function HostSessionsSidebarView({
                   ]}
                 >
                   {sweeping
-                    ? "正在归档已结束子会话..."
+                    ? "正在清理..."
                     : confirmSweep
-                      ? `再次点击确认归档 ${closedSubSessionRefs.length} 个已结束子会话`
+                      ? `再次点击确认清理 ${closedSubSessionRefs.length} 个已结束子会话`
                       : `清理 ${closedSubSessionRefs.length} 个已结束子会话`}
                 </Text>
               </Pressable>
             ) : null}
-          </View>
-        ) : null}
-      </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
-      {/* 列表主体 */}
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-        {/* 置顶焦点区：仅真正的需处理与运行中 */}
-        {showFocusSection ? (
-          <View style={styles.sectionBlock}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() =>
-                savePrefs({ sidebarFocusCollapsed: !prefValues.sidebarFocusCollapsed })
-              }
-              style={styles.sectionHeader}
-            >
-              <Text style={[styles.chevron, { color: theme.colors.foregroundMuted }]}>
-                {prefValues.sidebarFocusCollapsed ? "▸" : "▾"}
-              </Text>
-              <Text style={[styles.sectionTitle, { color: theme.colors.foregroundMuted }]}>
-                需处理与运行中
-              </Text>
-              <Text style={[styles.sectionCount, { color: theme.colors.foregroundMuted }]}>
-                {focusRefs.length}
-              </Text>
-            </Pressable>
+      {/* 覆盖浮层 3：行级操作菜单（会话/项目共用） */}
+      <Modal
+        transparent
+        visible={actionMenu !== null}
+        animationType="fade"
+        onRequestClose={() => setActionMenu(null)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setActionMenu(null)}>
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: theme.colors.surface0,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            {actionMenu?.type === "agent" ? (
+              <View style={styles.menuList}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.modalTitle, { color: theme.colors.foregroundMuted }]}
+                >
+                  {actionMenu.title}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    navigation.openAgent(actionMenu.reference);
+                    setActionMenu(null);
+                  }}
+                  style={({ pressed }) => [
+                    styles.popoverRow,
+                    pressed && { backgroundColor: theme.colors.surface1 },
+                  ]}
+                >
+                  <Icon name="ArrowUpRight" size={15} color={theme.colors.foreground} />
+                  <Text style={[styles.popoverRowTitle, { color: theme.colors.foreground }]}>
+                    打开会话
+                  </Text>
+                </Pressable>
 
-            {!prefValues.sidebarFocusCollapsed ? (
-              <View style={styles.sectionList}>
-                {focusRefs.map((ref) => (
-                  <FlatAgentRow
-                    key={`focus:${ref.key}`}
-                    reference={ref}
-                    showHost={isAllHosts}
-                    hostLabel={hostLabelMap.get(ref.hostId) ?? ref.hostId}
-                    activeAgentKey={activeAgentKey}
-                    navigation={navigation}
-                    theme={theme}
-                    childRefs={onlyMain ? childrenMap.get(ref.key) : undefined}
-                    isChildrenExpanded={expandedParents.has(ref.key)}
-                    onToggleChildren={() => toggleParent(ref.key)}
-                    formatProjectName={formatProjectName}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void handleArchiveAction()}
+                  style={[
+                    styles.popoverRow,
+                    confirmArchive && { backgroundColor: theme.colors.statusDanger },
+                  ]}
+                >
+                  <Icon
+                    name="Archive"
+                    size={15}
+                    color={confirmArchive ? theme.colors.accentForeground : theme.colors.statusDanger}
                   />
-                ))}
+                  <Text
+                    style={[
+                      styles.popoverRowTitle,
+                      {
+                        color: confirmArchive
+                          ? theme.colors.accentForeground
+                          : theme.colors.statusDanger,
+                        fontWeight: confirmArchive ? "600" : "400",
+                      },
+                    ]}
+                  >
+                    {archiving ? "归档中..." : confirmArchive ? "再次点击确认归档" : "归档会话"}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : actionMenu?.type === "project" ? (
+              <View style={styles.menuList}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.modalTitle, { color: theme.colors.foregroundMuted }]}
+                >
+                  {actionMenu.displayName}
+                </Text>
+                {actionMenu.projectRef ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      navigation.openProject(actionMenu.projectRef!);
+                      setActionMenu(null);
+                    }}
+                    style={({ pressed }) => [
+                      styles.popoverRow,
+                      pressed && { backgroundColor: theme.colors.surface1 },
+                    ]}
+                  >
+                    <Icon name="Plus" size={15} color={theme.colors.foreground} />
+                    <Text style={[styles.popoverRowTitle, { color: theme.colors.foreground }]}>
+                      新建工作区
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    toggleProjectPin(actionMenu.bucketKey, actionMenu.projectName);
+                    setActionMenu(null);
+                  }}
+                  style={({ pressed }) => [
+                    styles.popoverRow,
+                    pressed && { backgroundColor: theme.colors.surface1 },
+                  ]}
+                >
+                  <Icon name="Pin" size={15} color={theme.colors.foreground} />
+                  <Text style={[styles.popoverRowTitle, { color: theme.colors.foreground }]}>
+                    {actionMenu.pinned ? "取消置顶" : "置顶项目"}
+                  </Text>
+                </Pressable>
               </View>
             ) : null}
-          </View>
-        ) : null}
-
-        {/* 模式 A：按项目分组 */}
-        {sortMode === "grouped" ? (
-          projectBuckets.length === 0 ? (
-            <Text style={[styles.emptyHint, { color: theme.colors.foregroundMuted }]}>
-              {hasFilterOrSearch ? "没有匹配的会话" : "当前主机暂无活跃会话"}
-            </Text>
-          ) : (
-            projectBuckets.map((bucket) => {
-              const toggleKey = `${bucket.hostId}::${bucket.projectKey}`;
-              const isCollapsed = !hasFilterOrSearch && collapsedProjects.has(toggleKey);
-
-              return (
-                <View key={bucket.projectKey} style={styles.sectionBlock}>
-                  <View style={styles.projectHeaderRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${isCollapsed ? "展开" : "折叠"}项目 ${bucket.displayName}，长按可置顶`}
-                      onPress={() => toggleProjectCollapsed(toggleKey)}
-                      onLongPress={() => toggleProjectPin(bucket.bucketKey, bucket.projectName)}
-                      style={styles.projectHeaderMain}
-                    >
-                      <Text style={[styles.chevron, { color: theme.colors.foregroundMuted }]}>
-                        {isCollapsed ? "▸" : "▾"}
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.projectName, { color: theme.colors.foregroundMuted }]}
-                      >
-                        {bucket.pinned ? `★ ${bucket.displayName}` : bucket.displayName}
-                      </Text>
-                      {isAllHosts && bucket.hostLabel ? (
-                        <Text
-                          numberOfLines={1}
-                          style={[styles.projectHostTag, { color: theme.colors.foregroundMuted }]}
-                        >
-                          {bucket.hostLabel}
-                        </Text>
-                      ) : null}
-                      <Text style={[styles.sectionCount, { color: theme.colors.foregroundMuted }]}>
-                        {bucket.agents.length}
-                      </Text>
-                    </Pressable>
-
-                    {bucket.projectRef ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`在 ${bucket.displayName} 中新建工作区`}
-                        onPress={() => navigation.openProject(bucket.projectRef!)}
-                        hitSlop={6}
-                        style={({ pressed }) => [
-                          styles.newWsBtn,
-                          pressed && { backgroundColor: theme.colors.surface2 },
-                        ]}
-                      >
-                        <Text style={[styles.newWsText, { color: theme.colors.foregroundMuted }]}>
-                          +
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-
-                  {!isCollapsed ? (
-                    <View style={styles.sectionList}>
-                      {bucket.agents.map((agentRef) => (
-                        <AgentRow
-                          key={agentRef.key}
-                          reference={agentRef}
-                          activeAgentKey={activeAgentKey}
-                          navigation={navigation}
-                          theme={theme}
-                          childRefs={onlyMain ? childrenMap.get(agentRef.key) : undefined}
-                          isChildrenExpanded={expandedParents.has(agentRef.key)}
-                          onToggleChildren={() => toggleParent(agentRef.key)}
-                        />
-                      ))}
-                    </View>
-                  ) : null}
-                </View>
-              );
-            })
-          )
-        ) : /* 模式 B：按时间平铺 */
-        flatAgentRefs.length === 0 ? (
-          <Text style={[styles.emptyHint, { color: theme.colors.foregroundMuted }]}>
-            {hasFilterOrSearch ? "没有匹配的会话" : "当前主机暂无活跃会话"}
-          </Text>
-        ) : (
-          <View style={[styles.sectionList, styles.flatTopSpacing]}>
-            {flatAgentRefs.map((ref) => (
-              <FlatAgentRow
-                key={ref.key}
-                reference={ref}
-                showHost={isAllHosts}
-                hostLabel={hostLabelMap.get(ref.hostId) ?? ref.hostId}
-                activeAgentKey={activeAgentKey}
-                navigation={navigation}
-                theme={theme}
-                childRefs={onlyMain ? childrenMap.get(ref.key) : undefined}
-                isChildrenExpanded={expandedParents.has(ref.key)}
-                onToggleChildren={() => toggleParent(ref.key)}
-                formatProjectName={formatProjectName}
-              />
-            ))}
-          </View>
-        )}
-      </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -1255,240 +1640,196 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
   },
-  topBar: {
+  headerBar: {
+    height: 42,
     paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  hostTabsWrap: {
+  hostPickerBtn: {
+    flex: 1,
+    minWidth: 0,
+    height: 28,
+    borderRadius: 7,
+    paddingHorizontal: 9,
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
     gap: 6,
   },
-  hostTab: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 9,
-    height: 26,
-    borderRadius: 7,
+  hostPickerDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
-  hostTabDot: {
+  hostPickerLabel: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  otherAttentionDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
   },
-  hostTabText: {
-    fontSize: 12,
-    lineHeight: 16,
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
-  hostTabCount: {
-    fontSize: 11,
-    lineHeight: 14,
+  headerIconBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  searchRow: {
+  searchBarWrap: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  searchBox: {
+    height: 30,
+    borderRadius: 8,
+    paddingHorizontal: 9,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-  },
-  searchBox: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    height: 32,
-    borderRadius: 8,
-    paddingHorizontal: 10,
   },
   searchInput: {
     flex: 1,
     fontSize: 13,
     paddingVertical: 0,
   },
-  clearBtn: {
-    paddingLeft: 6,
-  },
-  clearBtnText: {
-    fontSize: 15,
-    lineHeight: 17,
-  },
-  optionsToggleBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    position: "relative",
-  },
-  optionsToggleText: {
-    fontSize: 16,
-    lineHeight: 18,
-    fontWeight: "600",
-  },
-  optionsDot: {
-    position: "absolute",
-    top: 6,
-    right: 6,
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-  },
-  filterRow: {
+  activeStrip: {
+    height: 30,
+    paddingHorizontal: 14,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    justifyContent: "space-between",
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  filterTab: {
+  activeStripCounts: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  activeItem: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    paddingHorizontal: 9,
-    height: 26,
-    borderRadius: 6,
   },
-  pillDot: {
+  tinyDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
   },
-  filterTabText: {
-    fontSize: 12,
-    lineHeight: 16,
+  activeText: {
+    fontSize: 11,
   },
-  optionsPanel: {
-    borderRadius: 8,
-    padding: 8,
-    gap: 8,
-  },
-  optionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  optionLabel: {
-    fontSize: 12,
-  },
-  optionPills: {
-    flexDirection: "row",
-    gap: 4,
-  },
-  optionPill: {
-    paddingHorizontal: 8,
-    height: 24,
-    borderRadius: 6,
+  onlyActiveBtn: {
+    paddingHorizontal: 7,
+    height: 20,
+    borderRadius: 5,
     alignItems: "center",
     justifyContent: "center",
   },
-  optionPillText: {
-    fontSize: 12,
-  },
-  sweepRowBtn: {
-    height: 28,
-    borderRadius: 6,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 10,
-  },
-  sweepRowText: {
-    fontSize: 12,
-    fontWeight: "500",
+  onlyActiveText: {
+    fontSize: 11,
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
     paddingTop: 6,
-    paddingBottom: 24,
+    paddingBottom: 28,
   },
-  sectionBlock: {
-    marginTop: 10,
+  tierBlock: {
+    marginTop: 6,
   },
-  sectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    height: 28,
-    paddingHorizontal: 12,
-    gap: 6,
-  },
-  sectionTitle: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  sectionCount: {
+  tierLabel: {
     fontSize: 11,
-  },
-  sectionList: {
-    gap: 2,
-    paddingTop: 2,
-  },
-  flatTopSpacing: {
+    fontWeight: "500",
+    paddingHorizontal: 18,
     paddingTop: 6,
-  },
-  chevron: {
-    fontSize: 10,
-    width: 10,
-    textAlign: "center",
-  },
-  emptyHint: {
-    fontSize: 13,
-    paddingHorizontal: 16,
-    paddingVertical: 20,
-  },
-  projectHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingRight: 10,
-  },
-  projectHeaderMain: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    height: 28,
-    paddingLeft: 12,
-    paddingRight: 6,
-    gap: 6,
-  },
-  projectName: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  projectHostTag: {
-    fontSize: 11,
-    maxWidth: 72,
+    paddingBottom: 2,
     opacity: 0.75,
   },
-  newWsBtn: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
+  projectGroup: {
+    marginTop: 10,
+  },
+  projectHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 30,
+    paddingHorizontal: 18,
+    gap: 10,
+  },
+  leadingSlot: {
+    width: 20,
+    height: 20,
     alignItems: "center",
     justifyContent: "center",
   },
-  newWsText: {
-    fontSize: 15,
-    lineHeight: 17,
-    fontWeight: "400",
+  projectBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  projectBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "600",
+    lineHeight: 13,
+  },
+  projectName: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "500",
+    lineHeight: 18,
+  },
+  projectHostTag: {
+    fontSize: 11,
+    maxWidth: 68,
+    opacity: 0.7,
+  },
+  projectRight: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  projectHoverActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  collapsedCount: {
+    fontSize: 11,
+    opacity: 0.75,
+  },
+  projectAgentsList: {
+    gap: 2,
+    marginTop: 2,
   },
   agentRow: {
     flexDirection: "row",
     alignItems: "center",
     minHeight: 34,
     paddingVertical: 6,
-    paddingLeft: 14,
-    paddingRight: 10,
-    gap: 9,
-    borderRadius: 8,
+    paddingHorizontal: 10,
     marginHorizontal: 8,
+    borderRadius: 9,
+    gap: 10,
   },
   agentRowIndented: {
-    paddingLeft: 10,
     minHeight: 30,
     paddingVertical: 5,
+    paddingHorizontal: 8,
+    marginHorizontal: 0,
   },
   statusDot: {
     width: 7,
@@ -1501,7 +1842,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   agentTitle: {
-    fontSize: 13,
+    fontSize: 13.5,
     lineHeight: 18,
   },
   agentSubLine: {
@@ -1524,38 +1865,158 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
   },
-  childBadge: {
-    paddingHorizontal: 6,
+  childToggleBtn: {
+    paddingHorizontal: 4,
     height: 20,
-    borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
   },
-  childBadgeText: {
+  childToggleText: {
     fontSize: 11,
-    lineHeight: 13,
+    opacity: 0.75,
   },
-  timeText: {
-    fontSize: 11,
-  },
-  archivePill: {
-    paddingHorizontal: 7,
+  rowMenuBtn: {
+    width: 22,
     height: 22,
     borderRadius: 5,
     alignItems: "center",
     justifyContent: "center",
   },
-  archivePillText: {
+  timeText: {
     fontSize: 11,
-    lineHeight: 13,
-    fontWeight: "500",
+    opacity: 0.7,
   },
   childrenWrap: {
-    marginLeft: 22,
+    marginLeft: 28,
     borderLeftWidth: StyleSheet.hairlineWidth,
-    paddingLeft: 4,
+    paddingLeft: 8,
     marginTop: 2,
     marginBottom: 4,
     gap: 2,
+  },
+  olderToggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 32,
+    paddingHorizontal: 18,
+    marginTop: 8,
+    gap: 10,
+  },
+  olderToggleText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "500",
+  },
+  flatList: {
+    paddingTop: 4,
+    gap: 2,
+  },
+  emptyWrap: {
+    paddingHorizontal: 18,
+    paddingVertical: 24,
+    alignItems: "flex-start",
+    gap: 10,
+  },
+  emptyHint: {
+    fontSize: 13,
+  },
+  crossHostBtn: {
+    paddingHorizontal: 10,
+    height: 28,
+    borderRadius: 7,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  crossHostText: {
+    fontSize: 12,
+    fontWeight: "500",
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.35)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 280,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 10,
+    gap: 4,
+  },
+  modalTitle: {
+    fontSize: 11,
+    fontWeight: "600",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  menuList: {
+    gap: 4,
+  },
+  popoverRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    gap: 8,
+  },
+  hostMenuDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  popoverRowTitle: {
+    flex: 1,
+    fontSize: 13,
+  },
+  popoverBadge: {
+    fontSize: 11,
+    fontWeight: "500",
+  },
+  popoverCount: {
+    fontSize: 12,
+  },
+  optionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  optionLabel: {
+    fontSize: 13,
+  },
+  segmentGroup: {
+    flexDirection: "row",
+    borderRadius: 7,
+    padding: 2,
+    gap: 2,
+  },
+  segmentBtn: {
+    paddingHorizontal: 9,
+    height: 24,
+    borderRadius: 5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  segmentText: {
+    fontSize: 12,
+  },
+  dangerActionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    height: 34,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    gap: 6,
+    marginTop: 4,
+  },
+  dangerActionText: {
+    fontSize: 12,
+    fontWeight: "500",
   },
 });
