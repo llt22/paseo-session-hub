@@ -328,19 +328,18 @@ function FlatAgentRow({
   );
 }
 
-interface HostMenuItemProps {
+function HostChip({
+  host,
+  selected,
+  theme,
+  onSelect,
+}: {
   readonly host: PluginHostSummary;
   readonly selected: boolean;
   readonly theme: PluginSidebarViewProps["theme"];
   readonly onSelect: () => void;
-}
-
-function HostMenuItem({ host, selected, theme, onSelect }: HostMenuItemProps) {
+}) {
   const hostFilter = useMemo(() => [host.serverId], [host.serverId]);
-  const totalCount = useAgents({
-    hosts: hostFilter,
-    where: (agent) => !agent.background && agent.parentAgent === null,
-  }).length;
   const attentionCount = useAgents({
     hosts: hostFilter,
     where: (agent) =>
@@ -356,44 +355,49 @@ function HostMenuItem({ host, selected, theme, onSelect }: HostMenuItemProps) {
       classifyAgentStatus(agent) === "running",
   }).length;
 
-  const dotColor = getHostStatusColor(host.status, theme.colors);
+  const dotColor =
+    attentionCount > 0
+      ? theme.colors.statusWarning
+      : runningCount > 0
+        ? theme.colors.statusSuccess
+        : host.status !== "online"
+          ? getHostStatusColor(host.status, theme.colors)
+          : null;
 
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole="tab"
+      accessibilityState={{ selected }}
+      accessibilityLabel={`切换到主机 ${host.label}`}
       onPress={onSelect}
       style={({ pressed }) => [
-        styles.popoverRow,
-        selected && { backgroundColor: theme.colors.surface2 },
-        pressed && !selected && { backgroundColor: theme.colors.surface1 },
+        styles.hostChip,
+        {
+          backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
+        },
+        pressed && !selected && { opacity: 0.85 },
       ]}
     >
-      <View
-        style={[
-          styles.hostMenuDot,
-          { backgroundColor: dotColor, opacity: host.status === "online" ? 1 : 0.35 },
-        ]}
-      />
+      {dotColor ? (
+        <View
+          style={[
+            styles.hostChipDot,
+            { backgroundColor: dotColor, opacity: host.status === "online" ? 1 : 0.45 },
+          ]}
+        />
+      ) : null}
       <Text
         numberOfLines={1}
         style={[
-          styles.popoverRowTitle,
-          { color: theme.colors.foreground, fontWeight: selected ? "600" : "400" },
+          styles.hostChipText,
+          {
+            color: selected ? theme.colors.foreground : theme.colors.foregroundMuted,
+            fontWeight: selected ? "600" : "400",
+            opacity: host.status === "online" ? 1 : 0.6,
+          },
         ]}
       >
         {host.label}
-      </Text>
-      {attentionCount > 0 ? (
-        <Text style={[styles.popoverBadge, { color: theme.colors.statusWarning }]}>
-          {attentionCount} 待处理
-        </Text>
-      ) : runningCount > 0 ? (
-        <Text style={[styles.popoverBadge, { color: theme.colors.statusSuccess }]}>
-          {runningCount} 运行中
-        </Text>
-      ) : null}
-      <Text style={[styles.popoverCount, { color: theme.colors.foregroundMuted }]}>
-        {totalCount}
       </Text>
     </Pressable>
   );
@@ -542,16 +546,13 @@ export function HostSessionsSidebarView({
   const prefs = useSettings(hubPreferences);
   const fetchProjectLabels = useRpc(getProjectLabels);
 
-  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [onlyActive, setOnlyActive] = useState(false);
   const [olderExpanded, setOlderExpanded] = useState(false);
-  const [hostMenuOpen, setHostMenuOpen] = useState(false);
   const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
   const [actionMenu, setActionMenu] = useState<ActionMenuTarget | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
-  const searchInputRef = useRef<TextInput | null>(null);
 
   const prefValues = prefs.status === "ready" ? prefs.values : DEFAULT_SIDEBAR_PREFS;
 
@@ -562,13 +563,6 @@ export function HostSessionsSidebarView({
     },
     [prefs],
   );
-
-  useEffect(() => {
-    if (searchOpen) {
-      const timer = setTimeout(() => searchInputRef.current?.focus(), 40);
-      return () => clearTimeout(timer);
-    }
-  }, [searchOpen]);
 
   useEffect(() => {
     setConfirmArchive(false);
@@ -620,10 +614,6 @@ export function HostSessionsSidebarView({
   }, [hosts, prefValues.sidebarSelectedHostId]);
 
   const isAllHosts = selectedHostId === ALL_HOSTS_ID;
-  const currentHost = useMemo(
-    () => (isAllHosts ? null : hosts.find((h) => h.serverId === selectedHostId) ?? null),
-    [hosts, isAllHosts, selectedHostId],
-  );
   const hostFilter = useMemo(
     () => (isAllHosts ? undefined : [selectedHostId]),
     [isAllHosts, selectedHostId],
@@ -668,19 +658,6 @@ export function HostSessionsSidebarView({
     }
     return map;
   }, [workspaceGroups]);
-
-  const allHostsTotalCount = useAgents({
-    where: (agent) => !agent.background && agent.parentAgent === null,
-  }).length;
-
-  const otherHostHasAttention = useAgents({
-    where: (agent) =>
-      !agent.background &&
-      agent.parentAgent === null &&
-      !isAllHosts &&
-      agent.hostId !== selectedHostId &&
-      classifyAgentStatus(agent) === "attention",
-  }).length > 0;
 
   const runningRefs = useAgents({
     hosts: hostFilter,
@@ -880,64 +857,71 @@ export function HostSessionsSidebarView({
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.surface0 }]}>
-      {/* 1. 单行极简顶栏（40px）：主机下拉选择器 + 搜索 + 视图选项 */}
-      <View style={[styles.headerBar, { borderBottomColor: theme.colors.border }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="选择主机"
-          onPress={() => setHostMenuOpen(true)}
-          style={({ pressed }) => [
-            styles.hostPickerBtn,
-            { backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1 },
-          ]}
-        >
-          <View
-            style={[
-              styles.hostPickerDot,
-              {
-                backgroundColor: currentHost
-                  ? getHostStatusColor(currentHost.status, theme.colors)
-                  : theme.colors.accent,
-              },
-            ]}
-          />
-          <Text numberOfLines={1} style={[styles.hostPickerLabel, { color: theme.colors.foreground }]}>
-            {currentHost ? currentHost.label : "全部主机"}
-          </Text>
-          {otherHostHasAttention ? (
-            <View style={[styles.otherAttentionDot, { backgroundColor: theme.colors.statusWarning }]} />
-          ) : null}
-          <Icon name="ChevronDown" size={13} color={theme.colors.foregroundMuted} />
-        </Pressable>
+      {/* 1. 顶部区：平铺主机切换 + 搜索与视图选项 */}
+      <View style={[styles.topArea, { borderBottomColor: theme.colors.border }]}>
+        {sortedHosts.length > 1 ? (
+          <View style={styles.hostChipsWrap}>
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isAllHosts }}
+              accessibilityLabel="切换到全部主机"
+              onPress={() => savePrefs({ sidebarSelectedHostId: ALL_HOSTS_ID })}
+              style={({ pressed }) => [
+                styles.hostChip,
+                {
+                  backgroundColor: isAllHosts ? theme.colors.surface2 : theme.colors.surface1,
+                },
+                pressed && !isAllHosts && { opacity: 0.85 },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.hostChipText,
+                  {
+                    color: isAllHosts ? theme.colors.foreground : theme.colors.foregroundMuted,
+                    fontWeight: isAllHosts ? "600" : "400",
+                  },
+                ]}
+              >
+                全部
+              </Text>
+            </Pressable>
 
-        <View style={styles.headerActions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={searchOpen ? "关闭搜索" : "搜索会话或项目"}
-            onPress={() => {
-              if (searchOpen) {
-                setSearchQuery("");
-                setSearchOpen(false);
-              } else {
-                setSearchOpen(true);
-              }
-            }}
-            style={({ pressed }) => [
-              styles.headerIconBtn,
-              (searchOpen || isSearching) && { backgroundColor: theme.colors.surface2 },
-              pressed && { backgroundColor: theme.colors.surface1 },
-            ]}
-          >
-            <Icon
-              name="Search"
-              size={15}
-              color={
-                searchOpen || isSearching
-                  ? theme.colors.foreground
-                  : theme.colors.foregroundMuted
-              }
+            {sortedHosts.map((host) => (
+              <HostChip
+                key={host.serverId}
+                host={host}
+                selected={selectedHostId === host.serverId}
+                theme={theme}
+                onSelect={() => savePrefs({ sidebarSelectedHostId: host.serverId })}
+              />
+            ))}
+          </View>
+        ) : null}
+
+        <View style={styles.searchRow}>
+          <View style={[styles.searchBox, { backgroundColor: theme.colors.surface1 }]}>
+            <Icon name="Search" size={13} color={theme.colors.foregroundMuted} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="搜索会话或项目..."
+              placeholderTextColor={theme.colors.foregroundMuted}
+              style={[styles.searchInput, { color: theme.colors.foreground }]}
+              autoCapitalize="none"
+              autoCorrect={false}
             />
-          </Pressable>
+            {isSearching ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="清空搜索"
+                onPress={() => setSearchQuery("")}
+                hitSlop={6}
+              >
+                <Icon name="X" size={13} color={theme.colors.foregroundMuted} />
+              </Pressable>
+            ) : null}
+          </View>
 
           <Pressable
             accessibilityRole="button"
@@ -961,36 +945,6 @@ export function HostSessionsSidebarView({
           </Pressable>
         </View>
       </View>
-
-      {/* 按需展开的搜索框 */}
-      {searchOpen || isSearching ? (
-        <View style={[styles.searchBarWrap, { borderBottomColor: theme.colors.border }]}>
-          <View style={[styles.searchBox, { backgroundColor: theme.colors.surface1 }]}>
-            <Icon name="Search" size={13} color={theme.colors.foregroundMuted} />
-            <TextInput
-              ref={searchInputRef}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder={isAllHosts ? "跨主机搜索会话或项目..." : `在 ${currentHost?.label ?? ""} 中搜索...`}
-              placeholderTextColor={theme.colors.foregroundMuted}
-              style={[styles.searchInput, { color: theme.colors.foreground }]}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="关闭搜索"
-              onPress={() => {
-                setSearchQuery("");
-                setSearchOpen(false);
-              }}
-              hitSlop={6}
-            >
-              <Icon name="X" size={13} color={theme.colors.foregroundMuted} />
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
 
       {/* 轻量活跃提示条（有活跃会话或开启了「只看活跃」时显示，点击直接筛选，不抽走原列表会话） */}
       {activeCount > 0 || onlyActive ? (
@@ -1184,71 +1138,7 @@ export function HostSessionsSidebarView({
         )}
       </ScrollView>
 
-      {/* 覆盖浮层 1：主机选择菜单 */}
-      <Modal
-        transparent
-        visible={hostMenuOpen}
-        animationType="fade"
-        onRequestClose={() => setHostMenuOpen(false)}
-      >
-        <Pressable style={styles.modalBackdrop} onPress={() => setHostMenuOpen(false)}>
-          <Pressable
-            onPress={() => {}}
-            style={[
-              styles.modalCard,
-              {
-                backgroundColor: theme.colors.surface0,
-                borderColor: theme.colors.border,
-              },
-            ]}
-          >
-            <Text style={[styles.modalTitle, { color: theme.colors.foregroundMuted }]}>
-              选择主机
-            </Text>
-
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                savePrefs({ sidebarSelectedHostId: ALL_HOSTS_ID });
-                setHostMenuOpen(false);
-              }}
-              style={({ pressed }) => [
-                styles.popoverRow,
-                isAllHosts && { backgroundColor: theme.colors.surface2 },
-                pressed && !isAllHosts && { backgroundColor: theme.colors.surface1 },
-              ]}
-            >
-              <View style={[styles.hostMenuDot, { backgroundColor: theme.colors.accent }]} />
-              <Text
-                style={[
-                  styles.popoverRowTitle,
-                  { color: theme.colors.foreground, fontWeight: isAllHosts ? "600" : "400" },
-                ]}
-              >
-                全部主机
-              </Text>
-              <Text style={[styles.popoverCount, { color: theme.colors.foregroundMuted }]}>
-                {allHostsTotalCount}
-              </Text>
-            </Pressable>
-
-            {sortedHosts.map((host) => (
-              <HostMenuItem
-                key={host.serverId}
-                host={host}
-                selected={selectedHostId === host.serverId}
-                theme={theme}
-                onSelect={() => {
-                  savePrefs({ sidebarSelectedHostId: host.serverId });
-                  setHostMenuOpen(false);
-                }}
-              />
-            ))}
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      {/* 覆盖浮层 2：视图选项菜单 */}
+      {/* 覆盖浮层 1：视图选项菜单 */}
       <Modal
         transparent
         visible={optionsMenuOpen}
@@ -1463,58 +1353,50 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
   },
-  headerBar: {
-    height: 42,
+  topArea: {
     paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    paddingTop: 10,
+    paddingBottom: 10,
     gap: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  hostPickerBtn: {
-    flex: 1,
-    minWidth: 0,
-    height: 28,
-    borderRadius: 7,
-    paddingHorizontal: 9,
+  hostChipsWrap: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: 6,
   },
-  hostPickerDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+  hostChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 9,
+    height: 26,
+    borderRadius: 7,
   },
-  hostPickerLabel: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  otherAttentionDot: {
+  hostChipDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
   },
-  headerActions: {
+  hostChipText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  searchRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 6,
   },
   headerIconBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 7,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
-  searchBarWrap: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
   searchBox: {
+    flex: 1,
     height: 30,
     borderRadius: 8,
     paddingHorizontal: 9,
