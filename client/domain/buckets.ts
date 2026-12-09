@@ -19,7 +19,7 @@ export interface WorkspaceProjectMeta {
   /** 工作区显示名（标题、名称或分支）；都为空时为 null。 */
   readonly workspaceLabel: string | null;
   readonly isWorktree: boolean;
-  /** 原生侧边栏的工作区类型图标：本地 checkout 用 Monitor，worktree 用 FolderGit2，其余用 Folder。 */
+  /** 工作区图标：worktree 用 GitBranch，其余统一用 Folder。 */
   readonly icon: string;
   /** 用于「打开工作区」；按分组 key 解码出的元数据还没有具体工作区时为 null。 */
   readonly ref: WorkspaceRef | null;
@@ -92,9 +92,9 @@ export function decodeWorkspaceGroupKey(key: string): WorkspaceProjectMeta {
   };
 }
 
+// 是不是 git 仓库是项目的属性，不在工作区上区分；只有 worktree（独立分支目录）单独标出。
 function workspaceIcon(kind: string): string {
-  if (kind === "worktree") return "FolderGit2";
-  if (kind === "local_checkout") return "Monitor";
+  if (kind === "worktree") return "GitBranch";
   return "Folder";
 }
 
