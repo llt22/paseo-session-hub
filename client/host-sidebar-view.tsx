@@ -263,6 +263,35 @@ function StatusDot({
   return <AnimatedDotCore color={color} size={size} mode={mode} />;
 }
 
+function useRowHover() {
+  const [hovered, setHovered] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const onHoverIn = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setHovered(true);
+  }, []);
+
+  const onHoverOut = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      setHovered(false);
+      timerRef.current = null;
+    }, 80);
+  }, []);
+
+  return { hovered, onHoverIn, onHoverOut };
+}
+
 function getAgentDotMode(kind: ClassifiedStatus): DotAnimationMode {
   if (kind === "running") return "pulse";
   if (kind === "attention") return "breathe";
@@ -337,7 +366,7 @@ function AgentRow({
     title: ws.title,
     name: ws.name,
   }));
-  const [hovered, setHovered] = useState(false);
+  const { hovered, onHoverIn, onHoverOut } = useRowHover();
 
   if (!agent) return null;
 
@@ -358,63 +387,69 @@ function AgentRow({
     });
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`打开会话 ${title}`}
-      onPress={() => navigation.openAgent(reference)}
-      onLongPress={openAgentMenu}
-      onHoverIn={() => setHovered(true)}
-      onHoverOut={() => setHovered(false)}
-      style={({ pressed }) => [
+    <View
+      style={[
         styles.agentRow,
         isActive && { backgroundColor: theme.colors.surface2 },
-        (pressed || (hovered && !isActive)) && { backgroundColor: theme.colors.surface1 },
+        hovered && !isActive && { backgroundColor: theme.colors.surface1 },
       ]}
     >
-      <View style={styles.leadingSlot}>
-        <StatusDot
-          color={dotColor}
-          size={7}
-          opacity={isMutedDot ? 0.22 : 1}
-          mode={getAgentDotMode(kind)}
-        />
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`打开会话 ${title}`}
+        onPress={() => navigation.openAgent(reference)}
+        onLongPress={openAgentMenu}
+        onHoverIn={onHoverIn}
+        onHoverOut={onHoverOut}
+        style={styles.rowMainPress}
+      >
+        <View style={styles.leadingSlot}>
+          <StatusDot
+            color={dotColor}
+            size={7}
+            opacity={isMutedDot ? 0.22 : 1}
+            mode={getAgentDotMode(kind)}
+          />
+        </View>
 
-      <View style={styles.agentTextWrap}>
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.agentTitle,
-            {
-              color: theme.colors.foreground,
-              fontWeight: isActive || kind === "attention" ? "600" : "400",
-            },
-          ]}
-        >
-          {title}
-        </Text>
-
-        {subtitle ? (
+        <View style={styles.agentTextWrap}>
           <Text
             numberOfLines={1}
-            style={[styles.agentSubtitle, { color: theme.colors.foregroundMuted }]}
+            style={[
+              styles.agentTitle,
+              {
+                color: theme.colors.foreground,
+                fontWeight: isActive || kind === "attention" ? "600" : "400",
+              },
+            ]}
           >
-            {subtitle}
+            {title}
           </Text>
-        ) : null}
-      </View>
+
+          {subtitle ? (
+            <Text
+              numberOfLines={1}
+              style={[styles.agentSubtitle, { color: theme.colors.foregroundMuted }]}
+            >
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
+      </Pressable>
 
       <View style={styles.agentRight}>
         {hovered ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`会话 ${title} 操作菜单`}
-            onPress={(e) => {
-              e.stopPropagation?.();
-              openAgentMenu();
-            }}
+            onPress={openAgentMenu}
+            onHoverIn={onHoverIn}
+            onHoverOut={onHoverOut}
             hitSlop={6}
-            style={styles.rowMenuBtn}
+            style={({ pressed }) => [
+              styles.rowMenuBtn,
+              pressed && { backgroundColor: theme.colors.surface2 },
+            ]}
           >
             <Icon name="MoreHorizontal" size={14} color={theme.colors.foregroundMuted} />
           </Pressable>
@@ -424,7 +459,7 @@ function AgentRow({
           </Text>
         ) : null}
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -582,7 +617,7 @@ function ProjectSection({
   onToggleCollapse,
   onOpenMenu,
 }: ProjectSectionProps) {
-  const [hovered, setHovered] = useState(false);
+  const { hovered, onHoverIn, onHoverOut } = useRowHover();
   const badgeBg = getProjectBadgeColor(bucket.projectName);
   const initial = getProjectInitial(bucket.displayName);
 
@@ -598,36 +633,43 @@ function ProjectSection({
 
   return (
     <View style={[styles.projectGroup, isFirstInSection && styles.projectGroupFirst]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${collapsed ? "展开" : "折叠"}项目 ${bucket.displayName}`}
-        onPress={onToggleCollapse}
-        onLongPress={openProjectMenu}
-        onHoverIn={() => setHovered(true)}
-        onHoverOut={() => setHovered(false)}
-        style={({ pressed }) => [
+      <View
+        style={[
           styles.projectHeader,
-          (pressed || hovered) && { backgroundColor: theme.colors.surface1 },
+          hovered && { backgroundColor: theme.colors.surface1 },
         ]}
       >
-        <View style={styles.leadingSlot}>
-          <View style={[styles.projectBadge, { backgroundColor: badgeBg }]}>
-            <Text style={styles.projectBadgeText}>{initial}</Text>
-          </View>
-        </View>
-
-        <Text
-          numberOfLines={1}
-          style={[styles.projectName, { color: theme.colors.foregroundMuted }]}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${collapsed ? "展开" : "折叠"}项目 ${bucket.displayName}`}
+          onPress={onToggleCollapse}
+          onLongPress={openProjectMenu}
+          onHoverIn={onHoverIn}
+          onHoverOut={onHoverOut}
+          style={styles.rowMainPress}
         >
-          {bucket.displayName}
-        </Text>
+          <View style={styles.leadingSlot}>
+            <View style={[styles.projectBadge, { backgroundColor: badgeBg }]}>
+              <Text style={styles.projectBadgeText}>{initial}</Text>
+            </View>
+          </View>
 
-        {showHostTag && bucket.hostLabel ? (
-          <Text numberOfLines={1} style={[styles.projectHostTag, { color: theme.colors.foregroundMuted }]}>
-            {bucket.hostLabel}
+          <Text
+            numberOfLines={1}
+            style={[styles.projectName, { color: theme.colors.foregroundMuted }]}
+          >
+            {bucket.displayName}
           </Text>
-        ) : null}
+
+          {showHostTag && bucket.hostLabel ? (
+            <Text
+              numberOfLines={1}
+              style={[styles.projectHostTag, { color: theme.colors.foregroundMuted }]}
+            >
+              {bucket.hostLabel}
+            </Text>
+          ) : null}
+        </Pressable>
 
         <View style={styles.projectRight}>
           {hovered ? (
@@ -636,12 +678,14 @@ function ProjectSection({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`在 ${bucket.displayName} 中新建工作区`}
-                  onPress={(e) => {
-                    e.stopPropagation?.();
-                    navigation.openProject(bucket.projectRef!);
-                  }}
+                  onPress={() => navigation.openProject(bucket.projectRef!)}
+                  onHoverIn={onHoverIn}
+                  onHoverOut={onHoverOut}
                   hitSlop={6}
-                  style={styles.rowMenuBtn}
+                  style={({ pressed }) => [
+                    styles.rowMenuBtn,
+                    pressed && { backgroundColor: theme.colors.surface2 },
+                  ]}
                 >
                   <Icon name="Plus" size={14} color={theme.colors.foregroundMuted} />
                 </Pressable>
@@ -649,12 +693,14 @@ function ProjectSection({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`项目 ${bucket.displayName} 菜单`}
-                onPress={(e) => {
-                  e.stopPropagation?.();
-                  openProjectMenu();
-                }}
+                onPress={openProjectMenu}
+                onHoverIn={onHoverIn}
+                onHoverOut={onHoverOut}
                 hitSlop={6}
-                style={styles.rowMenuBtn}
+                style={({ pressed }) => [
+                  styles.rowMenuBtn,
+                  pressed && { backgroundColor: theme.colors.surface2 },
+                ]}
               >
                 <Icon name="MoreHorizontal" size={14} color={theme.colors.foregroundMuted} />
               </Pressable>
@@ -668,7 +714,7 @@ function ProjectSection({
             </View>
           ) : null}
         </View>
-      </Pressable>
+      </View>
 
       {!collapsed ? (
         <View style={styles.projectAgentsList}>
@@ -1635,7 +1681,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     marginHorizontal: 8,
     borderRadius: 8,
+    gap: 8,
+  },
+  rowMainPress: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
     gap: 10,
+    alignSelf: "stretch",
   },
   leadingSlot: {
     width: 20,
@@ -1697,7 +1751,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     marginHorizontal: 8,
     borderRadius: 9,
-    gap: 10,
+    gap: 8,
   },
   statusDot: {
     width: 7,
