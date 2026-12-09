@@ -25,9 +25,6 @@
 - **视图选项**：右上角选项菜单支持切换「按项目 / 按时间」排列以及「只看运行中与需处理」筛选；顶部活跃提示条支持一键切换过滤。
 - **行级操作**：项目头悬停（手机端长按）支持新建工作区与置顶/取消置顶；会话行悬停（手机端长按）支持打开或二次确认归档。
 
-### 4. macOS 跨项目分叉补丁（服务端）
-- 插件服务端会监听 `/Applications/Paseo.app` 的前端资源目录，校验唯一 `var __BUNDLE_START_TIME__=` 启动标记并生成带内容哈希的 `index-custom-<hash>.js`，向消息分叉菜单注入「分叉到其他项目...」选项（未唯一匹配时保留原页面不动）。
-
 ---
 
 ## 安装与开启
@@ -59,7 +56,7 @@ session-hub/
 │   ├── contracts.ts           # RPC 契约定义（projects.labels）
 │   └── settings.ts            # 设备级偏好设置 Schema（hub-prefs）
 ├── index.client.tsx           # 客户端入口（注册 addSidebarView）
-├── index.server.ts            # 服务端入口（注册 RPC 与 macOS 跨项目分叉补丁）
+├── index.server.ts            # 服务端入口（注册项目中文名 RPC）
 ├── paseo-plugin.json          # 插件元数据（要求 Paseo >= 0.18.0）
 ├── package.json
 └── tsconfig.json
