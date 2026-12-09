@@ -48,7 +48,7 @@ export interface ProjectBucket {
   /** 项目显示名；孤儿桶（找不到工作区元数据）为 null。 */
   readonly projectName: string | null;
   readonly projectRef: ProjectRef | null;
-  /** 项目目录不是 git 仓库，标题上提示「无 git」。 */
+  /** 项目目录不是 git 仓库，标题上提示「非 Git 仓库」。 */
   readonly notGit: boolean;
   readonly pinned: boolean;
   readonly hasActive: boolean;
