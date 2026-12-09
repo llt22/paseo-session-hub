@@ -26,5 +26,5 @@
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
   },
-  "description": "Your sessions, listed right in the sidebar. No more opening workspaces one by one to find them, and you see at a glance which one is waiting for you."
+  "description": "Your Paseo sessions, listed directly in the sidebar and grouped by project. No more opening workspaces one by one, and you see at a glance what's running, waiting for permission, or failed."
 }

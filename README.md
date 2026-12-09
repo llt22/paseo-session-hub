@@ -7,19 +7,19 @@ English | [简体中文](README.zh-CN.md)
 
 ![Better Sidebar](assets/screenshot-en.png)
 
-[Paseo](https://paseo.sh)'s native sidebar lists workspaces, and your sessions sit inside them. To find a session you have to remember which workspace it is in, then open workspaces one by one.
+[Paseo](https://paseo.sh)'s native sidebar lists workspaces, with your sessions tucked inside them. If you can't remember which workspace a session is in, you have to open them one by one to find it.
 
-Better Sidebar lists your sessions directly, grouped by project:
+Better Sidebar lists your sessions directly in the sidebar, grouped by project:
 
-- No digging through workspaces: the session is right there, one tap opens it, and you can search session titles.
-- One row per task: helpers an agent starts, and new agents that pick up a long chat, fold into that row, so the list doesn't keep growing.
-- That row shows whether the task is running or waiting for you to approve something.
+- Open any session in one click, without digging through workspaces, or search by session title or project name.
+- Sub-agents fold into the session that started them, so the list stays short as work branches out.
+- See at a glance when a session, or any of its sub-agents, is running, waiting for permission, or has failed.
 
 ## How sessions are grouped
 
-The row a task shows as is called its mainline. The rules:
+Each row in the list is called a mainline, and sub-agents are folded under it. The rules:
 
-- A session is a mainline when it has the label `paseo.main=1`, or its title ends with `· 主`.
+- A session is a mainline when it has the label `paseo.main=1`, or its title ends with `· 主` (Chinese for "main").
 - Any other session belongs to the nearest mainline above it in its parent chain, or to its top-most ancestor when there is none.
 
 To mark a session as a mainline yourself:
@@ -31,12 +31,12 @@ paseo agent update <agent-id> --label paseo.main=1
 ## Features
 
 **Status that bubbles up**
-- Running: a spinning loader. Needs you (permission request or other attention): an amber bell that swings twice, then rests. Error: the same bell in red. Idle: a faint dot.
+- Running: a spinning loader. Needs attention (permission request and similar): an amber bell that swings twice, then rests. Error: the same bell in red. Idle: a faint dot.
 - When a sub-agent is waiting for permission, has failed, or is running, its mainline shows that status. Ordering and times use the latest activity in the whole subtree.
-- The top bar counts sessions that need you and sessions that are running, with the same icons. One tap filters to just those.
+- The top bar counts sessions that need attention (including failed ones) and sessions that are running, with the same icons. Tap "Only active" next to the counts to show just those.
 
 **Organized by project**
-- Projects are grouped as **Pinned → Recent → Older** (Older is collapsed). Recent holds active projects, the project you are in, and the six most recently used.
+- Projects are grouped as **Pinned → Recent → Older** (Older is collapsed). Recent holds active projects and the project you are in, plus up to six other recently used projects.
 - Each project shows five mainlines; the rest sit behind "Show more". Active rows and the current row always show.
 - Projects whose folder is not a Git repository carry a small "Not a Git repo" tag.
 - When you open a sub-agent, its mainline is highlighted and its project expands.
@@ -52,7 +52,7 @@ paseo agent update <agent-id> --label paseo.main=1
 
 **Actions**
 - Tap a row to open the session in Paseo.
-- The project menu (hover, or long-press on touch screens) creates a workspace or pins the project.
+- Open the project menu (shown on hover on desktop, always shown on touch screens) to create a workspace or pin the project.
 
 ## Install
 
@@ -65,10 +65,10 @@ paseo plugin install https://github.com/llt22/paseo-session-hub.git
 
 ## Privacy and limits
 
-- The plugin runs only in the Paseo app. It reads agents, workspaces, projects, and hosts through the Paseo plugin API and sends nothing anywhere.
+- The plugin runs only in the Paseo app. It reads sessions, workspaces, projects, and hosts through the Paseo plugin API and never sends data off your device.
 - Preferences (host, arrangement, pins, collapsed projects, workspace toggle) are stored on the device.
 - Project colors are derived from the project name, so they may differ from the native sidebar.
-- Sessions in background workspaces are hidden.
+- Background sessions and sessions in background workspaces are hidden.
 
 ## Development
 
