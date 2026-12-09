@@ -30,3 +30,6 @@ export const hubPreferences: SettingsDefinition<typeof hubPreferencesSchema> = {
   version: 1,
   schema: hubPreferencesSchema,
 };
+
+/** 主机切换里「全部主机」的取值。 */
+export const ALL_HOSTS_ID = "__all_hosts__";
