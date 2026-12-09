@@ -18,7 +18,10 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Animated,
+  Easing,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -117,6 +120,153 @@ function getHostStatusColor(
   if (status === "connecting") return colors.statusWarning;
   if (status === "error") return colors.statusDanger;
   return colors.foregroundMuted;
+}
+
+const USE_NATIVE_DRIVER = Platform.OS !== "web";
+
+type DotAnimationMode = "static" | "pulse" | "breathe";
+
+function AnimatedDotCore({
+  color,
+  size,
+  mode,
+}: {
+  readonly color: string;
+  readonly size: number;
+  readonly mode: Exclude<DotAnimationMode, "static">;
+}) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    progress.setValue(0);
+    const loop =
+      mode === "pulse"
+        ? Animated.loop(
+            Animated.sequence([
+              Animated.timing(progress, {
+                toValue: 1,
+                duration: 1350,
+                easing: Easing.out(Easing.cubic),
+                useNativeDriver: USE_NATIVE_DRIVER,
+              }),
+              Animated.delay(450),
+              Animated.timing(progress, {
+                toValue: 0,
+                duration: 0,
+                useNativeDriver: USE_NATIVE_DRIVER,
+              }),
+            ]),
+          )
+        : Animated.loop(
+            Animated.sequence([
+              Animated.timing(progress, {
+                toValue: 1,
+                duration: 750,
+                easing: Easing.inOut(Easing.ease),
+                useNativeDriver: USE_NATIVE_DRIVER,
+              }),
+              Animated.timing(progress, {
+                toValue: 0,
+                duration: 750,
+                easing: Easing.inOut(Easing.ease),
+                useNativeDriver: USE_NATIVE_DRIVER,
+              }),
+            ]),
+          );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  }, [mode, progress]);
+
+  if (mode === "pulse") {
+    const ringScale = progress.interpolate({
+      inputRange: [0, 1],
+      outputRange: [1, 2.35],
+    });
+    const ringOpacity = progress.interpolate({
+      inputRange: [0, 0.25, 1],
+      outputRange: [0.55, 0.4, 0],
+    });
+    return (
+      <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            backgroundColor: color,
+            opacity: ringOpacity,
+            transform: [{ scale: ringScale }],
+          }}
+        />
+        <View
+          style={{
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            backgroundColor: color,
+          }}
+        />
+      </View>
+    );
+  }
+
+  const breatheOpacity = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0.4],
+  });
+  const breatheScale = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1.08, 0.88],
+  });
+  return (
+    <Animated.View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: color,
+        opacity: breatheOpacity,
+        transform: [{ scale: breatheScale }],
+      }}
+    />
+  );
+}
+
+function StatusDot({
+  color,
+  size = 7,
+  opacity = 1,
+  mode = "static",
+}: {
+  readonly color: string;
+  readonly size?: number;
+  readonly opacity?: number;
+  readonly mode?: DotAnimationMode;
+}) {
+  if (mode === "static") {
+    return (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: color,
+          opacity,
+        }}
+      />
+    );
+  }
+  return <AnimatedDotCore color={color} size={size} mode={mode} />;
+}
+
+function getAgentDotMode(kind: ClassifiedStatus): DotAnimationMode {
+  if (kind === "running") return "pulse";
+  if (kind === "attention") return "breathe";
+  return "static";
 }
 
 function getProjectBadgeColor(name: string): string {
@@ -222,11 +372,11 @@ function AgentRow({
       ]}
     >
       <View style={styles.leadingSlot}>
-        <View
-          style={[
-            styles.statusDot,
-            { backgroundColor: dotColor, opacity: isMutedDot ? 0.22 : 1 },
-          ]}
+        <StatusDot
+          color={dotColor}
+          size={7}
+          opacity={isMutedDot ? 0.22 : 1}
+          mode={getAgentDotMode(kind)}
         />
       </View>
 
@@ -364,6 +514,9 @@ function HostChip({
           ? getHostStatusColor(host.status, theme.colors)
           : null;
 
+  const dotMode: DotAnimationMode =
+    attentionCount > 0 ? "breathe" : runningCount > 0 ? "pulse" : "static";
+
   return (
     <Pressable
       accessibilityRole="tab"
@@ -382,11 +535,11 @@ function HostChip({
       ]}
     >
       {dotColor ? (
-        <View
-          style={[
-            styles.hostChipDot,
-            { backgroundColor: dotColor, opacity: host.status === "online" ? 1 : 0.45 },
-          ]}
+        <StatusDot
+          color={dotColor}
+          size={6}
+          opacity={host.status === "online" ? 1 : 0.45}
+          mode={dotMode}
         />
       ) : null}
       <Text
@@ -946,7 +1099,7 @@ export function HostSessionsSidebarView({
             <View style={styles.activeStripCounts}>
               {attentionRefs.length > 0 ? (
                 <View style={styles.activeItem}>
-                  <View style={[styles.tinyDot, { backgroundColor: theme.colors.statusWarning }]} />
+                  <StatusDot color={theme.colors.statusWarning} size={6} mode="breathe" />
                   <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
                     {attentionRefs.length} 需处理
                   </Text>
@@ -954,7 +1107,7 @@ export function HostSessionsSidebarView({
               ) : null}
               {runningRefs.length > 0 ? (
                 <View style={styles.activeItem}>
-                  <View style={[styles.tinyDot, { backgroundColor: theme.colors.statusSuccess }]} />
+                  <StatusDot color={theme.colors.statusSuccess} size={6} mode="pulse" />
                   <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
                     {runningRefs.length} 运行中
                   </Text>
