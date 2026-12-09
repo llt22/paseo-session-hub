@@ -42,10 +42,6 @@ const DEFAULT_SIDEBAR_PREFS: HubPreferencesValues = {
   sidebarOnlyMain: true,
 };
 
-/**
- * 与原会话中心 data-loader.ts 的 computeSessionStatus 保持完全一致：
- * closed 状态优先判为 closed，避免已休眠会话因残留 requiresAttention 撑爆「需处理」。
- */
 function classifyAgentStatus(agent: PluginAgentSnapshot): ClassifiedStatus {
   if (agent.status === "closed") return "closed";
   if (
@@ -209,24 +205,24 @@ function AgentRow({
         <View
           style={[
             styles.statusDot,
-            { backgroundColor: dotColor, opacity: isMutedDot ? 0.35 : 1 },
+            { backgroundColor: dotColor, opacity: isMutedDot ? 0.3 : 1 },
           ]}
         />
+
         <View style={styles.agentTextWrap}>
-          <View style={styles.agentTitleLine}>
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.agentTitle,
-                {
-                  color: theme.colors.foreground,
-                  fontWeight: isActive || kind === "attention" ? "600" : "400",
-                },
-              ]}
-            >
-              {title}
-            </Text>
-          </View>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.agentTitle,
+              {
+                color: theme.colors.foreground,
+                fontWeight: isActive || kind === "attention" ? "600" : "400",
+              },
+            ]}
+          >
+            {title}
+          </Text>
+
           {subtitle || badgeText ? (
             <View style={styles.agentSubLine}>
               {badgeText ? (
@@ -244,59 +240,63 @@ function AgentRow({
           ) : null}
         </View>
 
-        {childCount > 0 && onToggleChildren ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={isChildrenExpanded ? "收起子会话" : `展开 ${childCount} 个子会话`}
-            onPress={(e) => {
-              e.stopPropagation?.();
-              onToggleChildren();
-            }}
-            style={[
-              styles.childBadge,
-              {
-                borderColor: theme.colors.border,
-                backgroundColor: isChildrenExpanded ? theme.colors.surface2 : theme.colors.surface1,
-              },
-            ]}
-          >
-            <Text style={[styles.childBadgeText, { color: theme.colors.foregroundMuted }]}>
-              {isChildrenExpanded ? `▾${childCount}` : `+${childCount}`}
+        <View style={styles.agentRight}>
+          {childCount > 0 && onToggleChildren ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isChildrenExpanded ? "收起子会话" : `展开 ${childCount} 个子会话`
+              }
+              onPress={(e) => {
+                e.stopPropagation?.();
+                onToggleChildren();
+              }}
+              hitSlop={4}
+              style={[styles.childBadge, { backgroundColor: theme.colors.surface1 }]}
+            >
+              <Text style={[styles.childBadgeText, { color: theme.colors.foregroundMuted }]}>
+                {isChildrenExpanded ? `▾${childCount}` : `+${childCount}`}
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {isActive || confirmArchive ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={confirmArchive ? "确认归档会话" : "归档会话"}
+              onPress={(e) => {
+                e.stopPropagation?.();
+                void handleArchivePress();
+              }}
+              hitSlop={4}
+              style={[
+                styles.archivePill,
+                {
+                  backgroundColor: confirmArchive
+                    ? theme.colors.statusDanger
+                    : theme.colors.surface1,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.archivePillText,
+                  {
+                    color: confirmArchive
+                      ? theme.colors.accentForeground
+                      : theme.colors.foregroundMuted,
+                  },
+                ]}
+              >
+                {archiving ? "…" : confirmArchive ? "确认归档" : "归档"}
+              </Text>
+            </Pressable>
+          ) : timeText ? (
+            <Text style={[styles.timeText, { color: theme.colors.foregroundMuted }]}>
+              {timeText}
             </Text>
-          </Pressable>
-        ) : null}
-
-        {timeText ? (
-          <Text style={[styles.timeText, { color: theme.colors.foregroundMuted }]}>{timeText}</Text>
-        ) : null}
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={confirmArchive ? "确认归档会话" : "归档会话"}
-          onPress={(e) => {
-            e.stopPropagation?.();
-            void handleArchivePress();
-          }}
-          hitSlop={4}
-          style={[
-            styles.archiveBtn,
-            confirmArchive && {
-              backgroundColor: theme.colors.statusDanger,
-              paddingHorizontal: 5,
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.archiveBtnText,
-              {
-                color: confirmArchive ? theme.colors.accentForeground : theme.colors.foregroundMuted,
-              },
-            ]}
-          >
-            {archiving ? "…" : confirmArchive ? "归档" : "×"}
-          </Text>
-        </Pressable>
+          ) : null}
+        </View>
       </Pressable>
 
       {childCount > 0 && isChildrenExpanded && childRefs ? (
@@ -362,15 +362,14 @@ function HostTabButton({ host, selected, onlyMain, theme, onSelect }: HostTabBut
       style={[
         styles.hostTab,
         {
-          backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
-          borderColor: selected ? theme.colors.accent : theme.colors.border,
+          backgroundColor: selected ? theme.colors.surface2 : "transparent",
         },
       ]}
     >
       <View
         style={[
           styles.hostTabDot,
-          { backgroundColor: dotColor, opacity: host.status === "online" ? 1 : 0.4 },
+          { backgroundColor: dotColor, opacity: host.status === "online" ? 1 : 0.35 },
         ]}
       />
       <Text
@@ -385,7 +384,9 @@ function HostTabButton({ host, selected, onlyMain, theme, onSelect }: HostTabBut
       >
         {host.label}
       </Text>
-      <Text style={[styles.hostTabCount, { color: theme.colors.foregroundMuted }]}>{count}</Text>
+      {count > 0 ? (
+        <Text style={[styles.hostTabCount, { color: theme.colors.foregroundMuted }]}>{count}</Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -458,6 +459,7 @@ export function HostSessionsSidebarView({
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [expandedParents, setExpandedParents] = useState<ReadonlySet<string>>(() => new Set());
   const [confirmSweep, setConfirmSweep] = useState(false);
   const [sweeping, setSweeping] = useState(false);
@@ -516,7 +518,6 @@ export function HostSessionsSidebarView({
     return map;
   }, [hosts]);
 
-  // 当前选中的主机 Tab（若保存的 host 不存在了，回退到全部主机）
   const selectedHostId = useMemo(() => {
     const saved = prefValues.sidebarSelectedHostId;
     if (!saved || saved === ALL_HOSTS_ID) return ALL_HOSTS_ID;
@@ -534,7 +535,6 @@ export function HostSessionsSidebarView({
   const sortMode: SidebarSortMode = prefValues.sidebarSortMode;
   const queryLower = searchQuery.trim().toLowerCase();
 
-  // 当前主机范围内的项目与工作区映射
   const projectRefs = useProjects({ hosts: hostFilter });
   const workspaceGroups = useWorkspaces({
     hosts: hostFilter,
@@ -570,12 +570,10 @@ export function HostSessionsSidebarView({
     return map;
   }, [workspaceGroups]);
 
-  // 全部主机（仅用于“全部”Tab 总数显示）
   const allHostsTotalCount = useAgents({
     where: (agent) => !agent.background && (!onlyMain || agent.parentAgent === null),
   }).length;
 
-  // 当前选中主机范围内的统计（按原会话中心口径：closed 永不算 attention）
   const scopedTotalCount = useAgents({
     hosts: hostFilter,
     where: (agent) => !agent.background && (!onlyMain || agent.parentAgent === null),
@@ -605,7 +603,6 @@ export function HostSessionsSidebarView({
       !agent.background && agent.parentAgent !== null && agent.status === "closed",
   });
 
-  // 子会话分组（仅在「仅主线」模式下用于挂到主线下方展开）
   const childrenByParent = useAgents({
     hosts: hostFilter,
     where: (agent) => !agent.background && agent.parentAgent !== null,
@@ -641,7 +638,6 @@ export function HostSessionsSidebarView({
     [formatProjectName, hostLabelMap, queryLower, workspaceMetaByKey],
   );
 
-  // 「按时间」平铺列表
   const flatAgentRefs = useAgents({
     hosts: hostFilter,
     where: (agent) =>
@@ -652,7 +648,6 @@ export function HostSessionsSidebarView({
     orderBy: ["lastActivityAt", "desc"],
   });
 
-  // 「按项目」分组列表（利用 groupBy 首次出现即保持 lastActivityAt desc 顺序）
   const groupedByWorkspace = useAgents({
     hosts: hostFilter,
     where: (agent) =>
@@ -734,7 +729,6 @@ export function HostSessionsSidebarView({
     workspaceMetaByKey,
   ]);
 
-  // 顶部焦点区：仅包含真正的 attention（不含 closed）与 running，最多先展示全部（通常仅 1-5 条）
   const focusRefs = useMemo(() => {
     const seen = new Set<string>();
     const list: AgentRef[] = [];
@@ -803,16 +797,23 @@ export function HostSessionsSidebarView({
 
   const activeAgentKey = active.agent?.key ?? null;
   const hasFilterOrSearch = statusFilter !== "all" || queryLower.length > 0;
+  const hasNonDefaultOptions = sortMode !== "grouped" || !onlyMain;
+  const showStatusBar =
+    statusFilter !== "all" || runningRefs.length > 0 || attentionRefs.length > 0;
   const showFocusSection =
     sortMode === "grouped" && !hasFilterOrSearch && focusRefs.length > 0;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.surface0 }]}>
-      {/* 顶部固定控制区 */}
+      {/* 顶部控制区：留白清晰，无杂乱边框 */}
       <View style={[styles.topBar, { borderBottomColor: theme.colors.border }]}>
-        {/* 1. 主机 Tab 切换栏 */}
+        {/* 1. 主机 Tab（单行横向滚动，不换行拥挤） */}
         {sortedHosts.length > 1 ? (
-          <View style={styles.hostTabsWrap}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.hostTabsScroll}
+          >
             <Pressable
               accessibilityRole="tab"
               accessibilityState={{ selected: isAllHosts }}
@@ -821,8 +822,7 @@ export function HostSessionsSidebarView({
               style={[
                 styles.hostTab,
                 {
-                  backgroundColor: isAllHosts ? theme.colors.surface2 : theme.colors.surface1,
-                  borderColor: isAllHosts ? theme.colors.accent : theme.colors.border,
+                  backgroundColor: isAllHosts ? theme.colors.surface2 : "transparent",
                 },
               ]}
             >
@@ -852,243 +852,264 @@ export function HostSessionsSidebarView({
                 onSelect={() => savePrefs({ sidebarSelectedHostId: host.serverId })}
               />
             ))}
-          </View>
+          </ScrollView>
         ) : null}
 
-        {/* 2. 搜索框 */}
-        <View
-          style={[
-            styles.searchBox,
-            {
-              backgroundColor: theme.colors.surface1,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="搜索会话 / 项目 / 主机..."
-            placeholderTextColor={theme.colors.foregroundMuted}
-            style={[styles.searchInput, { color: theme.colors.foreground }]}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          {searchQuery.length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="清空搜索"
-              onPress={() => setSearchQuery("")}
-              hitSlop={6}
-              style={styles.clearBtn}
-            >
-              <Text style={[styles.clearBtnText, { color: theme.colors.foregroundMuted }]}>×</Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        {/* 3. 状态快筛 */}
-        <View style={styles.filterRow}>
-          {(
-            [
-              { id: "all", label: "全部", count: scopedTotalCount, dot: null },
-              {
-                id: "running",
-                label: "运行中",
-                count: runningRefs.length,
-                dot: theme.colors.statusSuccess,
-              },
-              {
-                id: "attention",
-                label: "需处理",
-                count: attentionRefs.length,
-                dot: theme.colors.statusWarning,
-              },
-            ] as const
-          ).map((item) => {
-            const selected = statusFilter === item.id;
-            return (
+        {/* 2. 搜索框 + 折叠选项按钮 */}
+        <View style={styles.searchRow}>
+          <View style={[styles.searchBox, { backgroundColor: theme.colors.surface1 }]}>
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="搜索会话或项目..."
+              placeholderTextColor={theme.colors.foregroundMuted}
+              style={[styles.searchInput, { color: theme.colors.foreground }]}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {searchQuery.length > 0 ? (
               <Pressable
-                key={item.id}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`筛选 ${item.label}`}
-                onPress={() => setStatusFilter(item.id)}
-                style={[
-                  styles.filterPill,
-                  {
-                    backgroundColor: selected ? theme.colors.accent : theme.colors.surface1,
-                    borderColor: selected ? theme.colors.accent : theme.colors.border,
-                  },
-                ]}
+                accessibilityRole="button"
+                accessibilityLabel="清空搜索"
+                onPress={() => setSearchQuery("")}
+                hitSlop={6}
+                style={styles.clearBtn}
               >
-                {item.dot && !selected ? (
-                  <View style={[styles.pillDot, { backgroundColor: item.dot }]} />
-                ) : null}
-                <Text
-                  style={[
-                    styles.filterPillText,
-                    {
-                      color: selected ? theme.colors.accentForeground : theme.colors.foreground,
-                    },
-                  ]}
-                >
-                  {item.count > 0 || item.id === "all" ? `${item.label} ${item.count}` : item.label}
+                <Text style={[styles.clearBtnText, { color: theme.colors.foregroundMuted }]}>
+                  ×
                 </Text>
               </Pressable>
-            );
-          })}
-        </View>
-
-        {/* 4. 排序 / 仅主线 / 清理已结束子会话 */}
-        <View style={styles.controlsRow}>
-          <View
-            style={[
-              styles.segmentGroup,
-              { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
-            ]}
-          >
-            {(
-              [
-                { id: "grouped", label: "按项目" },
-                { id: "activity", label: "按时间" },
-              ] as const
-            ).map((opt) => {
-              const selected = sortMode === opt.id;
-              return (
-                <Pressable
-                  key={opt.id}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected }}
-                  onPress={() => savePrefs({ sidebarSortMode: opt.id })}
-                  style={[
-                    styles.segmentBtn,
-                    selected && { backgroundColor: theme.colors.surface2 },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      {
-                        color: selected ? theme.colors.foreground : theme.colors.foregroundMuted,
-                        fontWeight: selected ? "600" : "400",
-                      },
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            ) : null}
           </View>
 
-          <View
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="视图选项"
+            onPress={() => setOptionsOpen((v) => !v)}
             style={[
-              styles.segmentGroup,
-              { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
+              styles.optionsToggleBtn,
+              {
+                backgroundColor: optionsOpen ? theme.colors.surface2 : theme.colors.surface1,
+              },
             ]}
           >
-            {(
-              [
-                { value: true, label: "仅主线" },
-                { value: false, label: "全部" },
-              ] as const
-            ).map((opt) => {
-              const selected = onlyMain === opt.value;
-              return (
-                <Pressable
-                  key={opt.label}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected }}
-                  onPress={() => savePrefs({ sidebarOnlyMain: opt.value })}
-                  style={[
-                    styles.segmentBtn,
-                    selected && { backgroundColor: theme.colors.surface2 },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      {
-                        color: selected ? theme.colors.foreground : theme.colors.foregroundMuted,
-                        fontWeight: selected ? "600" : "400",
-                      },
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {closedSubSessionRefs.length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`归档 ${closedSubSessionRefs.length} 个已结束子会话`}
-              onPress={() => void handleSweepSubSessions()}
+            <Text
               style={[
-                styles.sweepBtn,
+                styles.optionsToggleText,
                 {
-                  backgroundColor: confirmSweep
-                    ? theme.colors.statusDanger
-                    : theme.colors.surface1,
-                  borderColor: confirmSweep ? theme.colors.statusDanger : theme.colors.border,
+                  color:
+                    optionsOpen || hasNonDefaultOptions
+                      ? theme.colors.foreground
+                      : theme.colors.foregroundMuted,
                 },
               ]}
             >
-              <Text
+              ⋯
+            </Text>
+            {hasNonDefaultOptions && !optionsOpen ? (
+              <View style={[styles.optionsDot, { backgroundColor: theme.colors.accent }]} />
+            ) : null}
+          </Pressable>
+        </View>
+
+        {/* 3. 状态快筛（有运行中/需处理或已筛选时展示） */}
+        {showStatusBar ? (
+          <View style={styles.filterRow}>
+            {(
+              [
+                { id: "all", label: "全部", count: scopedTotalCount, dot: null },
+                {
+                  id: "running",
+                  label: "运行中",
+                  count: runningRefs.length,
+                  dot: theme.colors.statusSuccess,
+                },
+                {
+                  id: "attention",
+                  label: "需处理",
+                  count: attentionRefs.length,
+                  dot: theme.colors.statusWarning,
+                },
+              ] as const
+            ).map((item) => {
+              const selected = statusFilter === item.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`筛选 ${item.label}`}
+                  onPress={() => setStatusFilter(item.id)}
+                  style={[
+                    styles.filterTab,
+                    selected && { backgroundColor: theme.colors.surface2 },
+                  ]}
+                >
+                  {item.dot ? (
+                    <View style={[styles.pillDot, { backgroundColor: item.dot }]} />
+                  ) : null}
+                  <Text
+                    style={[
+                      styles.filterTabText,
+                      {
+                        color: selected ? theme.colors.foreground : theme.colors.foregroundMuted,
+                        fontWeight: selected ? "600" : "400",
+                      },
+                    ]}
+                  >
+                    {item.count > 0 || item.id === "all"
+                      ? `${item.label} ${item.count}`
+                      : item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+
+        {/* 4. 展开的视图选项面板（平时收起不占空间） */}
+        {optionsOpen ? (
+          <View style={[styles.optionsPanel, { backgroundColor: theme.colors.surface1 }]}>
+            <View style={styles.optionRow}>
+              <Text style={[styles.optionLabel, { color: theme.colors.foregroundMuted }]}>
+                排序
+              </Text>
+              <View style={styles.optionPills}>
+                {(
+                  [
+                    { id: "grouped", label: "按项目" },
+                    { id: "activity", label: "按时间" },
+                  ] as const
+                ).map((opt) => {
+                  const selected = sortMode === opt.id;
+                  return (
+                    <Pressable
+                      key={opt.id}
+                      onPress={() => savePrefs({ sidebarSortMode: opt.id })}
+                      style={[
+                        styles.optionPill,
+                        selected && { backgroundColor: theme.colors.surface2 },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.optionPillText,
+                          {
+                            color: selected
+                              ? theme.colors.foreground
+                              : theme.colors.foregroundMuted,
+                            fontWeight: selected ? "600" : "400",
+                          },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={styles.optionRow}>
+              <Text style={[styles.optionLabel, { color: theme.colors.foregroundMuted }]}>
+                范围
+              </Text>
+              <View style={styles.optionPills}>
+                {(
+                  [
+                    { value: true, label: "仅主线" },
+                    { value: false, label: "全部会话" },
+                  ] as const
+                ).map((opt) => {
+                  const selected = onlyMain === opt.value;
+                  return (
+                    <Pressable
+                      key={opt.label}
+                      onPress={() => savePrefs({ sidebarOnlyMain: opt.value })}
+                      style={[
+                        styles.optionPill,
+                        selected && { backgroundColor: theme.colors.surface2 },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.optionPillText,
+                          {
+                            color: selected
+                              ? theme.colors.foreground
+                              : theme.colors.foregroundMuted,
+                            fontWeight: selected ? "600" : "400",
+                          },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {closedSubSessionRefs.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void handleSweepSubSessions()}
                 style={[
-                  styles.sweepBtnText,
+                  styles.sweepRowBtn,
                   {
-                    color: confirmSweep
-                      ? theme.colors.accentForeground
-                      : theme.colors.foregroundMuted,
+                    backgroundColor: confirmSweep
+                      ? theme.colors.statusDanger
+                      : theme.colors.surface2,
                   },
                 ]}
               >
-                {sweeping
-                  ? "清理中"
-                  : confirmSweep
-                    ? `确认清理 ${closedSubSessionRefs.length}`
-                    : `清子 ${closedSubSessionRefs.length}`}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
+                <Text
+                  style={[
+                    styles.sweepRowText,
+                    {
+                      color: confirmSweep
+                        ? theme.colors.accentForeground
+                        : theme.colors.foreground,
+                    },
+                  ]}
+                >
+                  {sweeping
+                    ? "正在归档已结束子会话..."
+                    : confirmSweep
+                      ? `再次点击确认归档 ${closedSubSessionRefs.length} 个已结束子会话`
+                      : `清理 ${closedSubSessionRefs.length} 个已结束子会话`}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
 
-      {/* 会话列表主体 */}
+      {/* 列表主体 */}
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-        {/* 置顶焦点区：仅真正的需处理与运行中（不含 closed） */}
+        {/* 置顶焦点区：仅真正的需处理与运行中 */}
         {showFocusSection ? (
-          <View style={[styles.focusSection, { borderBottomColor: theme.colors.border }]}>
+          <View style={styles.sectionBlock}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={
-                prefValues.sidebarFocusCollapsed ? "展开需处理与运行中" : "折叠需处理与运行中"
-              }
               onPress={() =>
                 savePrefs({ sidebarFocusCollapsed: !prefValues.sidebarFocusCollapsed })
               }
-              style={({ pressed }) => [
-                styles.focusHeader,
-                pressed && { backgroundColor: theme.colors.surface1 },
-              ]}
+              style={styles.sectionHeader}
             >
               <Text style={[styles.chevron, { color: theme.colors.foregroundMuted }]}>
                 {prefValues.sidebarFocusCollapsed ? "▸" : "▾"}
               </Text>
-              <Text style={[styles.focusTitle, { color: theme.colors.foregroundMuted }]}>
+              <Text style={[styles.sectionTitle, { color: theme.colors.foregroundMuted }]}>
                 需处理与运行中
               </Text>
-              <Text style={[styles.countText, { color: theme.colors.foregroundMuted }]}>
+              <Text style={[styles.sectionCount, { color: theme.colors.foregroundMuted }]}>
                 {focusRefs.length}
               </Text>
             </Pressable>
 
             {!prefValues.sidebarFocusCollapsed ? (
-              <View>
+              <View style={styles.sectionList}>
                 {focusRefs.map((ref) => (
                   <FlatAgentRow
                     key={`focus:${ref.key}`}
@@ -1121,25 +1142,23 @@ export function HostSessionsSidebarView({
               const isCollapsed = !hasFilterOrSearch && collapsedProjects.has(toggleKey);
 
               return (
-                <View key={bucket.projectKey} style={styles.projectGroup}>
+                <View key={bucket.projectKey} style={styles.sectionBlock}>
                   <View style={styles.projectHeaderRow}>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`${isCollapsed ? "展开" : "折叠"}项目 ${bucket.displayName}`}
+                      accessibilityLabel={`${isCollapsed ? "展开" : "折叠"}项目 ${bucket.displayName}，长按可置顶`}
                       onPress={() => toggleProjectCollapsed(toggleKey)}
-                      style={({ pressed }) => [
-                        styles.projectHeaderMain,
-                        pressed && { backgroundColor: theme.colors.surface1 },
-                      ]}
+                      onLongPress={() => toggleProjectPin(bucket.bucketKey, bucket.projectName)}
+                      style={styles.projectHeaderMain}
                     >
                       <Text style={[styles.chevron, { color: theme.colors.foregroundMuted }]}>
                         {isCollapsed ? "▸" : "▾"}
                       </Text>
                       <Text
                         numberOfLines={1}
-                        style={[styles.projectName, { color: theme.colors.foreground }]}
+                        style={[styles.projectName, { color: theme.colors.foregroundMuted }]}
                       >
-                        {bucket.displayName}
+                        {bucket.pinned ? `★ ${bucket.displayName}` : bucket.displayName}
                       </Text>
                       {isAllHosts && bucket.hostLabel ? (
                         <Text
@@ -1149,34 +1168,8 @@ export function HostSessionsSidebarView({
                           {bucket.hostLabel}
                         </Text>
                       ) : null}
-                      <Text style={[styles.projectCount, { color: theme.colors.foregroundMuted }]}>
+                      <Text style={[styles.sectionCount, { color: theme.colors.foregroundMuted }]}>
                         {bucket.agents.length}
-                      </Text>
-                    </Pressable>
-
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        bucket.pinned
-                          ? `取消置顶项目 ${bucket.displayName}`
-                          : `置顶项目 ${bucket.displayName}`
-                      }
-                      onPress={() => toggleProjectPin(bucket.bucketKey, bucket.projectName)}
-                      hitSlop={4}
-                      style={styles.iconBtn}
-                    >
-                      <Text
-                        style={[
-                          styles.pinText,
-                          {
-                            color: bucket.pinned
-                              ? theme.colors.statusWarning
-                              : theme.colors.foregroundMuted,
-                            opacity: bucket.pinned ? 1 : 0.45,
-                          },
-                        ]}
-                      >
-                        {bucket.pinned ? "★" : "☆"}
                       </Text>
                     </Pressable>
 
@@ -1185,9 +1178,9 @@ export function HostSessionsSidebarView({
                         accessibilityRole="button"
                         accessibilityLabel={`在 ${bucket.displayName} 中新建工作区`}
                         onPress={() => navigation.openProject(bucket.projectRef!)}
-                        hitSlop={4}
+                        hitSlop={6}
                         style={({ pressed }) => [
-                          styles.iconBtn,
+                          styles.newWsBtn,
                           pressed && { backgroundColor: theme.colors.surface2 },
                         ]}
                       >
@@ -1199,7 +1192,7 @@ export function HostSessionsSidebarView({
                   </View>
 
                   {!isCollapsed ? (
-                    <View>
+                    <View style={styles.sectionList}>
                       {bucket.agents.map((agentRef) => (
                         <AgentRow
                           key={agentRef.key}
@@ -1224,7 +1217,7 @@ export function HostSessionsSidebarView({
             {hasFilterOrSearch ? "没有匹配的会话" : "当前主机暂无活跃会话"}
           </Text>
         ) : (
-          <View style={styles.flatList}>
+          <View style={[styles.sectionList, styles.flatTopSpacing]}>
             {flatAgentRefs.map((ref) => (
               <FlatAgentRow
                 key={ref.key}
@@ -1253,26 +1246,25 @@ const styles = StyleSheet.create({
     minHeight: 0,
   },
   topBar: {
-    paddingHorizontal: 10,
-    paddingTop: 8,
-    paddingBottom: 8,
-    gap: 6,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 10,
+    gap: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  hostTabsWrap: {
+  hostTabsScroll: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 5,
+    alignItems: "center",
+    gap: 4,
+    paddingRight: 4,
   },
   hostTab: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-    height: 24,
-    borderRadius: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    maxWidth: 140,
+    gap: 5,
+    paddingHorizontal: 10,
+    height: 28,
+    borderRadius: 7,
   },
   hostTabDot: {
     width: 6,
@@ -1280,144 +1272,175 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   hostTabText: {
-    fontSize: 11,
-    lineHeight: 14,
-    flexShrink: 1,
+    fontSize: 12,
+    lineHeight: 16,
   },
   hostTabCount: {
-    fontSize: 10,
-    lineHeight: 12,
+    fontSize: 11,
+    lineHeight: 14,
   },
-  searchBox: {
+  searchRow: {
     flexDirection: "row",
     alignItems: "center",
-    height: 28,
-    borderRadius: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 8,
+    gap: 6,
+  },
+  searchBox: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    height: 32,
+    borderRadius: 8,
+    paddingHorizontal: 10,
   },
   searchInput: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 13,
     paddingVertical: 0,
   },
   clearBtn: {
-    paddingLeft: 4,
+    paddingLeft: 6,
   },
   clearBtnText: {
-    fontSize: 14,
-    lineHeight: 16,
+    fontSize: 15,
+    lineHeight: 17,
+  },
+  optionsToggleBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  optionsToggleText: {
+    fontSize: 16,
+    lineHeight: 18,
+    fontWeight: "600",
+  },
+  optionsDot: {
+    position: "absolute",
+    top: 6,
+    right: 6,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
   },
   filterRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 5,
-  },
-  filterPill: {
-    flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 8,
-    height: 22,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
+  },
+  filterTab: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 9,
+    height: 26,
+    borderRadius: 6,
   },
   pillDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
   },
-  filterPillText: {
-    fontSize: 11,
-    fontWeight: "500",
+  filterTabText: {
+    fontSize: 12,
+    lineHeight: 16,
   },
-  controlsRow: {
+  optionsPanel: {
+    borderRadius: 8,
+    padding: 8,
+    gap: 8,
+  },
+  optionRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
-    gap: 6,
+    justifyContent: "space-between",
+    gap: 8,
   },
-  segmentGroup: {
+  optionLabel: {
+    fontSize: 12,
+  },
+  optionPills: {
     flexDirection: "row",
-    borderRadius: 5,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 1,
+    gap: 4,
   },
-  segmentBtn: {
-    paddingHorizontal: 6,
-    height: 20,
-    borderRadius: 4,
+  optionPill: {
+    paddingHorizontal: 8,
+    height: 24,
+    borderRadius: 6,
     alignItems: "center",
     justifyContent: "center",
   },
-  segmentText: {
-    fontSize: 10,
-    lineHeight: 13,
+  optionPillText: {
+    fontSize: 12,
   },
-  sweepBtn: {
-    paddingHorizontal: 6,
-    height: 22,
-    borderRadius: 5,
-    borderWidth: StyleSheet.hairlineWidth,
+  sweepRowBtn: {
+    height: 28,
+    borderRadius: 6,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: 10,
   },
-  sweepBtnText: {
-    fontSize: 10,
-    lineHeight: 13,
+  sweepRowText: {
+    fontSize: 12,
     fontWeight: "500",
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: 16,
+    paddingTop: 6,
+    paddingBottom: 24,
   },
-  focusSection: {
-    paddingBottom: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+  sectionBlock: {
+    marginTop: 10,
   },
-  focusHeader: {
+  sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     height: 28,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     gap: 6,
   },
-  focusTitle: {
+  sectionTitle: {
     flex: 1,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "600",
+  },
+  sectionCount: {
+    fontSize: 11,
+  },
+  sectionList: {
+    gap: 2,
+    paddingTop: 2,
+  },
+  flatTopSpacing: {
+    paddingTop: 6,
   },
   chevron: {
     fontSize: 10,
     width: 10,
     textAlign: "center",
   },
-  countText: {
-    fontSize: 11,
-  },
   emptyHint: {
-    fontSize: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 16,
-  },
-  projectGroup: {
-    marginTop: 4,
+    fontSize: 13,
+    paddingHorizontal: 16,
+    paddingVertical: 20,
   },
   projectHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingRight: 6,
+    paddingRight: 10,
   },
   projectHeaderMain: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    height: 26,
-    paddingLeft: 10,
-    paddingRight: 4,
-    gap: 5,
+    height: 28,
+    paddingLeft: 12,
+    paddingRight: 6,
+    gap: 6,
   },
   projectName: {
     flex: 1,
@@ -1425,44 +1448,37 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   projectHostTag: {
-    fontSize: 10,
-    maxWidth: 68,
+    fontSize: 11,
+    maxWidth: 72,
+    opacity: 0.75,
   },
-  projectCount: {
-    fontSize: 10,
-  },
-  iconBtn: {
-    width: 20,
-    height: 20,
-    borderRadius: 4,
+  newWsBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
     alignItems: "center",
     justifyContent: "center",
   },
-  pinText: {
-    fontSize: 11,
-    lineHeight: 13,
-  },
   newWsText: {
-    fontSize: 14,
-    lineHeight: 16,
-    fontWeight: "500",
-  },
-  flatList: {
-    paddingTop: 4,
+    fontSize: 15,
+    lineHeight: 17,
+    fontWeight: "400",
   },
   agentRow: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 28,
-    paddingVertical: 4,
-    paddingLeft: 16,
-    paddingRight: 8,
-    gap: 7,
-    borderRadius: 6,
-    marginHorizontal: 4,
+    minHeight: 34,
+    paddingVertical: 6,
+    paddingLeft: 14,
+    paddingRight: 10,
+    gap: 9,
+    borderRadius: 8,
+    marginHorizontal: 8,
   },
   agentRowIndented: {
     paddingLeft: 10,
+    minHeight: 30,
+    paddingVertical: 5,
   },
   statusDot: {
     width: 7,
@@ -1472,63 +1488,64 @@ const styles = StyleSheet.create({
   agentTextWrap: {
     flex: 1,
     minWidth: 0,
-  },
-  agentTitleLine: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
+    gap: 2,
   },
   agentTitle: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
   },
   agentSubLine: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    marginTop: 1,
+    gap: 6,
   },
   statusBadge: {
-    fontSize: 10,
-    lineHeight: 13,
-    fontWeight: "600",
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: "500",
   },
   agentSubtitle: {
     flex: 1,
     fontSize: 11,
     lineHeight: 14,
   },
+  agentRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   childBadge: {
-    paddingHorizontal: 5,
-    height: 18,
+    paddingHorizontal: 6,
+    height: 20,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
   },
   childBadgeText: {
-    fontSize: 10,
-    lineHeight: 12,
-  },
-  timeText: {
-    fontSize: 10,
-  },
-  archiveBtn: {
-    minWidth: 18,
-    height: 18,
-    borderRadius: 4,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  archiveBtnText: {
     fontSize: 11,
     lineHeight: 13,
   },
+  timeText: {
+    fontSize: 11,
+  },
+  archivePill: {
+    paddingHorizontal: 7,
+    height: 22,
+    borderRadius: 5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  archivePillText: {
+    fontSize: 11,
+    lineHeight: 13,
+    fontWeight: "500",
+  },
   childrenWrap: {
-    marginLeft: 20,
+    marginLeft: 22,
     borderLeftWidth: StyleSheet.hairlineWidth,
     paddingLeft: 4,
-    marginBottom: 2,
+    marginTop: 2,
+    marginBottom: 4,
+    gap: 2,
   },
 });
