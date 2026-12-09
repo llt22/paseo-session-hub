@@ -103,7 +103,7 @@ function AgentRowImpl({
         <View style={styles.agentContent}>
           <View style={styles.titleLine}>
             {/* 标题完整显示、自动换行，不截断。 */}
-            <Text style={[styles.agentTitle, hovered && styles.agentTitleLit]}>
+            <Text numberOfLines={2} style={[styles.agentTitle, hovered && styles.agentTitleLit]}>
               {title}
             </Text>
             <View style={styles.rightSlot}>

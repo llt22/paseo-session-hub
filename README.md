@@ -40,7 +40,7 @@ paseo agent update <agent-id> --label paseo.main=1
 - Each project shows five mainlines; the rest sit behind "Show more". Active rows and the current row always show.
 - Projects whose folder is not a Git repository carry a small "Not a Git repo" tag.
 - When you open a sub-agent, its mainline is highlighted and its project expands.
-- Session titles wrap instead of being cut off.
+- Long session titles wrap to at most two lines.
 
 **Find things fast**
 - Search matches project names, session titles, working directories, and host names.
