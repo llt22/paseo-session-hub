@@ -51,6 +51,9 @@ const DEFAULT_PREF_VALUES: HubPreferencesValues = {
   sidebarCollapsedHosts: [],
   sidebarCollapsedProjects: [],
   sidebarFocusCollapsed: false,
+  sidebarSelectedHostId: null,
+  sidebarSortMode: "grouped",
+  sidebarOnlyMain: true,
 };
 
 const UNPERSISTED_PREFS: HubPrefsState = {

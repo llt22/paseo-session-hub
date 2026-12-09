@@ -15,6 +15,12 @@ const hubPreferencesSchema = z.object({
   sidebarCollapsedProjects: z.array(z.string()).default([]),
   /** 侧边栏视图顶部「需处理与运行中」焦点区是否折叠。 */
   sidebarFocusCollapsed: z.boolean().default(false),
+  /** 侧边栏视图当前选中的主机 Tab，null 或 __all__ 表示全部主机。 */
+  sidebarSelectedHostId: z.string().nullable().default(null),
+  /** 侧边栏视图排序模式：grouped=按项目，activity=按时间。 */
+  sidebarSortMode: z.enum(["grouped", "activity"]).default("grouped"),
+  /** 侧边栏视图范围：true=仅主线，false=全部会话。 */
+  sidebarOnlyMain: z.boolean().default(true),
 });
 
 export type HubPreferencesValues = z.infer<typeof hubPreferencesSchema>;
