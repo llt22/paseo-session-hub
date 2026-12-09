@@ -76,15 +76,6 @@ function classifyAgentStatus(agent: PluginAgentSnapshot): ClassifiedStatus {
   return "idle";
 }
 
-function getAgentBadgeText(agent: PluginAgentSnapshot): string | null {
-  const kind = classifyAgentStatus(agent);
-  if (kind === "closed" || kind === "idle") return null;
-  if (agent.attentionReason === "permission") return "待授权";
-  if (agent.status === "error" || agent.attentionReason === "error") return "报错";
-  if (kind === "attention") return "待查看";
-  return null;
-}
-
 function stripMainSuffix(title: string): string {
   const stripped = title.replace(/\s*[·•]\s*主\s*$/, "").trim();
   return stripped.length > 0 ? stripped : title;
@@ -180,11 +171,7 @@ interface AgentRowProps {
   readonly navigation: PluginSidebarViewProps["navigation"];
   readonly theme: PluginSidebarViewProps["theme"];
   readonly subtitle?: string | null;
-  readonly childRefs?: readonly AgentRef[];
-  readonly isChildrenExpanded?: boolean;
-  readonly onToggleChildren?: () => void;
   readonly onOpenMenu: (target: ActionMenuTarget) => void;
-  readonly indented?: boolean;
 }
 
 function AgentRow({
@@ -193,11 +180,7 @@ function AgentRow({
   navigation,
   theme,
   subtitle,
-  childRefs,
-  isChildrenExpanded,
-  onToggleChildren,
   onOpenMenu,
-  indented = false,
 }: AgentRowProps) {
   const agent = useAgent(reference);
   const workspace = useWorkspace(agent?.workspace ?? "", (ws) => ({
@@ -212,12 +195,10 @@ function AgentRow({
   const kind = classifyAgentStatus(agent);
   const dotColor = getAgentStatusColor(agent, theme.colors);
   const isMutedDot = kind === "closed" || kind === "idle";
-  const badgeText = getAgentBadgeText(agent);
   const rawTitle =
     agent.title?.trim() || workspace?.title?.trim() || workspace?.name || "未命名会话";
   const title = stripMainSuffix(rawTitle);
   const timeText = formatCompactTime(agent.lastActivityAt);
-  const childCount = childRefs?.length ?? 0;
 
   const openAgentMenu = () =>
     onOpenMenu({
@@ -227,118 +208,73 @@ function AgentRow({
     });
 
   return (
-    <View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`打开会话 ${title}`}
-        onPress={() => navigation.openAgent(reference)}
-        onLongPress={openAgentMenu}
-        onHoverIn={() => setHovered(true)}
-        onHoverOut={() => setHovered(false)}
-        style={({ pressed }) => [
-          styles.agentRow,
-          indented && styles.agentRowIndented,
-          isActive && { backgroundColor: theme.colors.surface2 },
-          (pressed || (hovered && !isActive)) && { backgroundColor: theme.colors.surface1 },
-        ]}
-      >
-        <View style={styles.leadingSlot}>
-          <View
-            style={[
-              styles.statusDot,
-              { backgroundColor: dotColor, opacity: isMutedDot ? 0.28 : 1 },
-            ]}
-          />
-        </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`打开会话 ${title}`}
+      onPress={() => navigation.openAgent(reference)}
+      onLongPress={openAgentMenu}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      style={({ pressed }) => [
+        styles.agentRow,
+        isActive && { backgroundColor: theme.colors.surface2 },
+        (pressed || (hovered && !isActive)) && { backgroundColor: theme.colors.surface1 },
+      ]}
+    >
+      <View style={styles.leadingSlot}>
+        <View
+          style={[
+            styles.statusDot,
+            { backgroundColor: dotColor, opacity: isMutedDot ? 0.28 : 1 },
+          ]}
+        />
+      </View>
 
-        <View style={styles.agentTextWrap}>
+      <View style={styles.agentTextWrap}>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.agentTitle,
+            {
+              color: theme.colors.foreground,
+              fontWeight: isActive || kind === "attention" ? "600" : "400",
+            },
+          ]}
+        >
+          {title}
+        </Text>
+
+        {subtitle ? (
           <Text
             numberOfLines={1}
-            style={[
-              styles.agentTitle,
-              {
-                color: theme.colors.foreground,
-                fontWeight: isActive || kind === "attention" ? "600" : "400",
-              },
-            ]}
+            style={[styles.agentSubtitle, { color: theme.colors.foregroundMuted }]}
           >
-            {title}
+            {subtitle}
           </Text>
+        ) : null}
+      </View>
 
-          {subtitle || badgeText ? (
-            <View style={styles.agentSubLine}>
-              {badgeText ? (
-                <Text style={[styles.statusBadge, { color: dotColor }]}>{badgeText}</Text>
-              ) : null}
-              {subtitle ? (
-                <Text
-                  numberOfLines={1}
-                  style={[styles.agentSubtitle, { color: theme.colors.foregroundMuted }]}
-                >
-                  {subtitle}
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
-
-        <View style={styles.agentRight}>
-          {childCount > 0 && onToggleChildren ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                isChildrenExpanded ? "收起子会话" : `展开 ${childCount} 个子会话`
-              }
-              onPress={(e) => {
-                e.stopPropagation?.();
-                onToggleChildren();
-              }}
-              hitSlop={4}
-              style={styles.childToggleBtn}
-            >
-              <Text style={[styles.childToggleText, { color: theme.colors.foregroundMuted }]}>
-                {isChildrenExpanded ? `▾ ${childCount}` : `▸ ${childCount}`}
-              </Text>
-            </Pressable>
-          ) : null}
-
-          {hovered ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`会话 ${title} 操作菜单`}
-              onPress={(e) => {
-                e.stopPropagation?.();
-                openAgentMenu();
-              }}
-              hitSlop={6}
-              style={styles.rowMenuBtn}
-            >
-              <Icon name="MoreHorizontal" size={14} color={theme.colors.foregroundMuted} />
-            </Pressable>
-          ) : timeText ? (
-            <Text style={[styles.timeText, { color: theme.colors.foregroundMuted }]}>
-              {timeText}
-            </Text>
-          ) : null}
-        </View>
-      </Pressable>
-
-      {childCount > 0 && isChildrenExpanded && childRefs ? (
-        <View style={[styles.childrenWrap, { borderLeftColor: theme.colors.border }]}>
-          {childRefs.map((childRef) => (
-            <AgentRow
-              key={childRef.key}
-              reference={childRef}
-              activeAgentKey={activeAgentKey}
-              navigation={navigation}
-              theme={theme}
-              onOpenMenu={onOpenMenu}
-              indented
-            />
-          ))}
-        </View>
-      ) : null}
-    </View>
+      <View style={styles.agentRight}>
+        {hovered ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`会话 ${title} 操作菜单`}
+            onPress={(e) => {
+              e.stopPropagation?.();
+              openAgentMenu();
+            }}
+            hitSlop={6}
+            style={styles.rowMenuBtn}
+          >
+            <Icon name="MoreHorizontal" size={14} color={theme.colors.foregroundMuted} />
+          </Pressable>
+        ) : timeText ? (
+          <Text style={[styles.timeText, { color: theme.colors.foregroundMuted }]}>
+            {timeText}
+          </Text>
+        ) : null}
+      </View>
+    </Pressable>
   );
 }
 
@@ -349,9 +285,6 @@ interface FlatAgentRowProps {
   readonly activeAgentKey: string | null;
   readonly navigation: PluginSidebarViewProps["navigation"];
   readonly theme: PluginSidebarViewProps["theme"];
-  readonly childRefs?: readonly AgentRef[];
-  readonly isChildrenExpanded?: boolean;
-  readonly onToggleChildren?: () => void;
   readonly onOpenMenu: (target: ActionMenuTarget) => void;
   readonly formatProjectName: (projectId: string, projectName: string) => string;
 }
@@ -363,9 +296,6 @@ function FlatAgentRow({
   activeAgentKey,
   navigation,
   theme,
-  childRefs,
-  isChildrenExpanded,
-  onToggleChildren,
   onOpenMenu,
   formatProjectName,
 }: FlatAgentRowProps) {
@@ -393,9 +323,6 @@ function FlatAgentRow({
       navigation={navigation}
       theme={theme}
       subtitle={subtitle}
-      childRefs={childRefs}
-      isChildrenExpanded={isChildrenExpanded}
-      onToggleChildren={onToggleChildren}
       onOpenMenu={onOpenMenu}
     />
   );
@@ -479,10 +406,7 @@ interface ProjectSectionProps {
   readonly activeAgentKey: string | null;
   readonly navigation: PluginSidebarViewProps["navigation"];
   readonly theme: PluginSidebarViewProps["theme"];
-  readonly childrenMap: ReadonlyMap<string, readonly AgentRef[]>;
-  readonly expandedParents: ReadonlySet<string>;
   readonly onToggleCollapse: () => void;
-  readonly onToggleParent: (parentKey: string) => void;
   readonly onOpenMenu: (target: ActionMenuTarget) => void;
 }
 
@@ -493,10 +417,7 @@ function ProjectSection({
   activeAgentKey,
   navigation,
   theme,
-  childrenMap,
-  expandedParents,
   onToggleCollapse,
-  onToggleParent,
   onOpenMenu,
 }: ProjectSectionProps) {
   const [hovered, setHovered] = useState(false);
@@ -576,11 +497,20 @@ function ProjectSection({
                 <Icon name="MoreHorizontal" size={14} color={theme.colors.foregroundMuted} />
               </Pressable>
             </View>
-          ) : collapsed ? (
-            <Text style={[styles.collapsedCount, { color: theme.colors.foregroundMuted }]}>
-              {bucket.agents.length}
-            </Text>
-          ) : null}
+          ) : (
+            <View style={styles.projectCollapseHint}>
+              {collapsed ? (
+                <Text style={[styles.collapsedCount, { color: theme.colors.foregroundMuted }]}>
+                  {bucket.agents.length}
+                </Text>
+              ) : null}
+              <Icon
+                name={collapsed ? "ChevronRight" : "ChevronDown"}
+                size={12}
+                color={theme.colors.foregroundMuted}
+              />
+            </View>
+          )}
         </View>
       </Pressable>
 
@@ -593,9 +523,6 @@ function ProjectSection({
               activeAgentKey={activeAgentKey}
               navigation={navigation}
               theme={theme}
-              childRefs={childrenMap.get(agentRef.key)}
-              isChildrenExpanded={expandedParents.has(agentRef.key)}
-              onToggleChildren={() => onToggleParent(agentRef.key)}
               onOpenMenu={onOpenMenu}
             />
           ))}
@@ -624,9 +551,6 @@ export function HostSessionsSidebarView({
   const [actionMenu, setActionMenu] = useState<ActionMenuTarget | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
-  const [confirmSweep, setConfirmSweep] = useState(false);
-  const [sweeping, setSweeping] = useState(false);
-  const [expandedParents, setExpandedParents] = useState<ReadonlySet<string>>(() => new Set());
   const searchInputRef = useRef<TextInput | null>(null);
 
   const prefValues = prefs.status === "ready" ? prefs.values : DEFAULT_SIDEBAR_PREFS;
@@ -650,10 +574,6 @@ export function HostSessionsSidebarView({
     setConfirmArchive(false);
     setArchiving(false);
   }, [actionMenu]);
-
-  useEffect(() => {
-    if (!optionsMenuOpen) setConfirmSweep(false);
-  }, [optionsMenuOpen]);
 
   const { data: rpcProjectLabels } = useQuery({
     queryKey: ["session-hub", "project-labels"],
@@ -777,27 +697,6 @@ export function HostSessionsSidebarView({
       agent.parentAgent === null &&
       classifyAgentStatus(agent) === "attention",
   });
-
-  const closedSubSessionRefs = useAgents({
-    hosts: hostFilter,
-    where: (agent) =>
-      !agent.background && agent.parentAgent !== null && agent.status === "closed",
-  });
-
-  const childrenByParent = useAgents({
-    hosts: hostFilter,
-    where: (agent) => !agent.background && agent.parentAgent !== null,
-    orderBy: ["lastActivityAt", "desc"],
-    groupBy: (agent) => agent.parentAgent!.key,
-  });
-
-  const childrenMap = useMemo(() => {
-    const map = new Map<string, readonly AgentRef[]>();
-    for (const group of childrenByParent) {
-      map.set(group.key, group.items);
-    }
-    return map;
-  }, [childrenByParent]);
 
   const activeKeySet = useMemo(() => {
     const set = new Set<string>();
@@ -957,15 +856,6 @@ export function HostSessionsSidebarView({
     [pinnedSet, prefValues.pinnedProjects, savePrefs],
   );
 
-  const toggleParent = useCallback((parentKey: string) => {
-    setExpandedParents((prev) => {
-      const next = new Set(prev);
-      if (next.has(parentKey)) next.delete(parentKey);
-      else next.add(parentKey);
-      return next;
-    });
-  }, []);
-
   const handleArchiveAction = useCallback(async () => {
     if (!actionMenu || actionMenu.type !== "agent" || archiving) return;
     if (!confirmArchive) {
@@ -982,24 +872,6 @@ export function HostSessionsSidebarView({
       setArchiving(false);
     }
   }, [actionMenu, archiving, confirmArchive, paseo]);
-
-  const handleSweepSubSessions = useCallback(async () => {
-    if (sweeping || closedSubSessionRefs.length === 0) return;
-    if (!confirmSweep) {
-      setConfirmSweep(true);
-      return;
-    }
-    setSweeping(true);
-    try {
-      await Promise.allSettled(
-        closedSubSessionRefs.map((ref) => paseo.agents.ref(ref).archive()),
-      );
-      setOptionsMenuOpen(false);
-    } finally {
-      setSweeping(false);
-      setConfirmSweep(false);
-    }
-  }, [closedSubSessionRefs, confirmSweep, paseo, sweeping]);
 
   const activeAgentKey = active.agent?.key ?? null;
   const activeCount = attentionRefs.length + runningRefs.length;
@@ -1207,12 +1079,9 @@ export function HostSessionsSidebarView({
                       activeAgentKey={activeAgentKey}
                       navigation={navigation}
                       theme={theme}
-                      childrenMap={childrenMap}
-                      expandedParents={expandedParents}
                       onToggleCollapse={() =>
                         toggleProjectCollapsed(`${bucket.hostId}::${bucket.projectKey}`)
                       }
-                      onToggleParent={toggleParent}
                       onOpenMenu={setActionMenu}
                     />
                   ))}
@@ -1235,12 +1104,9 @@ export function HostSessionsSidebarView({
                       activeAgentKey={activeAgentKey}
                       navigation={navigation}
                       theme={theme}
-                      childrenMap={childrenMap}
-                      expandedParents={expandedParents}
                       onToggleCollapse={() =>
                         toggleProjectCollapsed(`${bucket.hostId}::${bucket.projectKey}`)
                       }
-                      onToggleParent={toggleParent}
                       onOpenMenu={setActionMenu}
                     />
                   ))}
@@ -1282,12 +1148,9 @@ export function HostSessionsSidebarView({
                           activeAgentKey={activeAgentKey}
                           navigation={navigation}
                           theme={theme}
-                          childrenMap={childrenMap}
-                          expandedParents={expandedParents}
                           onToggleCollapse={() =>
                             toggleProjectCollapsed(`${bucket.hostId}::${bucket.projectKey}`)
                           }
-                          onToggleParent={toggleParent}
                           onOpenMenu={setActionMenu}
                         />
                       ))
@@ -1313,9 +1176,6 @@ export function HostSessionsSidebarView({
                 activeAgentKey={activeAgentKey}
                 navigation={navigation}
                 theme={theme}
-                childRefs={childrenMap.get(ref.key)}
-                isChildrenExpanded={expandedParents.has(ref.key)}
-                onToggleChildren={() => toggleParent(ref.key)}
                 onOpenMenu={setActionMenu}
                 formatProjectName={formatProjectName}
               />
@@ -1471,43 +1331,6 @@ export function HostSessionsSidebarView({
                 只看运行中与需处理
               </Text>
             </Pressable>
-
-            {closedSubSessionRefs.length > 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => void handleSweepSubSessions()}
-                style={[
-                  styles.dangerActionBtn,
-                  {
-                    backgroundColor: confirmSweep
-                      ? theme.colors.statusDanger
-                      : theme.colors.surface1,
-                  },
-                ]}
-              >
-                <Icon
-                  name="Archive"
-                  size={14}
-                  color={confirmSweep ? theme.colors.accentForeground : theme.colors.foreground}
-                />
-                <Text
-                  style={[
-                    styles.dangerActionText,
-                    {
-                      color: confirmSweep
-                        ? theme.colors.accentForeground
-                        : theme.colors.foreground,
-                    },
-                  ]}
-                >
-                  {sweeping
-                    ? "正在清理..."
-                    : confirmSweep
-                      ? `再次点击确认清理 ${closedSubSessionRefs.length} 个已结束子会话`
-                      : `清理 ${closedSubSessionRefs.length} 个已结束子会话`}
-                </Text>
-              </Pressable>
-            ) : null}
           </Pressable>
         </Pressable>
       </Modal>
@@ -1807,9 +1630,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
   },
+  projectCollapseHint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    opacity: 0.65,
+  },
   collapsedCount: {
     fontSize: 11,
-    opacity: 0.75,
   },
   projectAgentsList: {
     gap: 2,
@@ -1825,12 +1653,6 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     gap: 10,
   },
-  agentRowIndented: {
-    minHeight: 30,
-    paddingVertical: 5,
-    paddingHorizontal: 8,
-    marginHorizontal: 0,
-  },
   statusDot: {
     width: 7,
     height: 7,
@@ -1845,18 +1667,7 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 18,
   },
-  agentSubLine: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  statusBadge: {
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: "500",
-  },
   agentSubtitle: {
-    flex: 1,
     fontSize: 11,
     lineHeight: 14,
   },
@@ -1864,16 +1675,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-  },
-  childToggleBtn: {
-    paddingHorizontal: 4,
-    height: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  childToggleText: {
-    fontSize: 11,
-    opacity: 0.75,
   },
   rowMenuBtn: {
     width: 22,
@@ -1885,14 +1686,6 @@ const styles = StyleSheet.create({
   timeText: {
     fontSize: 11,
     opacity: 0.7,
-  },
-  childrenWrap: {
-    marginLeft: 28,
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    paddingLeft: 8,
-    marginTop: 2,
-    marginBottom: 4,
-    gap: 2,
   },
   olderToggleRow: {
     flexDirection: "row",
@@ -2004,19 +1797,5 @@ const styles = StyleSheet.create({
   },
   segmentText: {
     fontSize: 12,
-  },
-  dangerActionBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    height: 34,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    gap: 6,
-    marginTop: 4,
-  },
-  dangerActionText: {
-    fontSize: 12,
-    fontWeight: "500",
   },
 });
