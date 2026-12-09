@@ -282,7 +282,8 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
       <View style={styles.sectionBody}>
         {visible.map((item) => {
           const meta = workspaceMeta.get(item.workspaceKey);
-          const project = meta ? meta.projectName || t("project.unnamed") : t("project.orphan");
+          const projectName = meta ? meta.projectName || t("project.unnamed") : t("project.orphan");
+          const project = meta?.workspaceLabel ? `${projectName} · ${meta.workspaceLabel}` : projectName;
           const hostLabel = hostLabels.get(item.hostId) ?? item.hostId;
           return (
             <AgentRow

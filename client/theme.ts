@@ -303,6 +303,16 @@ function buildStyles(p: SidebarPalette, m: SidebarMetrics) {
       alignItems: "center",
       justifyContent: "center",
     },
+    workspaceLabelRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingLeft: 8,
+      paddingRight: 12,
+      paddingTop: 6,
+      paddingBottom: 2,
+    },
+    workspaceLabel: { flexShrink: 1, fontSize: 11, lineHeight: 16, color: p.muted, opacity: 0.8 },
     agentRow: {
       minHeight: m.rowMinHeight,
       paddingVertical: rowPadV,

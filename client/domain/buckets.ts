@@ -3,6 +3,8 @@ import { type ClassifiedStatus, isActiveStatus } from "./agents";
 import { isProjectPinned, projectPrefKey } from "./keys";
 import type { Mainline } from "./topology";
 
+export type { Mainline };
+
 /** 「最近活跃」层最多展示的普通项目数（活跃或含当前会话的项目不受限）。 */
 export const RECENT_PROJECT_LIMIT = 6;
 /** 每个项目默认展示的主线行数。 */
@@ -14,6 +16,18 @@ export interface WorkspaceProjectMeta {
   readonly hostId: string;
   readonly projectKey: string;
   readonly projectName: string;
+  /** 工作区显示名；null 表示默认工作区（main/master 或与项目同名）。 */
+  readonly workspaceLabel: string | null;
+  readonly isWorktree: boolean;
+}
+
+/** 项目内一个工作区分组：只在项目的主线分布在多个工作区时出现。 */
+export interface WorkspaceGroup {
+  readonly workspaceKey: string;
+  /** null 表示默认工作区。 */
+  readonly label: string | null;
+  readonly isWorktree: boolean;
+  readonly mainlines: readonly Mainline[];
 }
 
 export interface ProjectBucket {
@@ -31,6 +45,8 @@ export interface ProjectBucket {
   readonly topStatus: ClassifiedStatus;
   readonly topIsError: boolean;
   readonly mainlines: readonly Mainline[];
+  /** 主线来自多个工作区时，每个工作区的标签；只有一个工作区时为 null（不显示分组）。 */
+  readonly workspaces: ReadonlyMap<string, Pick<WorkspaceGroup, "label" | "isWorktree">> | null;
 }
 
 export interface BucketTiers {
@@ -41,17 +57,44 @@ export interface BucketTiers {
 
 const GROUP_SEP = "\0";
 
+const DEFAULT_WORKSPACE_NAMES = new Set(["main", "master"]);
+
 export function workspaceGroupKey(ws: {
   readonly hostId: string;
   readonly project: { readonly key: string };
   readonly projectDisplayName: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly title: string | null;
 }): string {
-  return [ws.hostId, ws.project.key, ws.projectDisplayName].join(GROUP_SEP);
+  const label = ws.title?.trim() || ws.name.trim();
+  const isDefault = !label || DEFAULT_WORKSPACE_NAMES.has(label.toLowerCase()) || label === ws.projectDisplayName;
+  return [ws.hostId, ws.project.key, ws.projectDisplayName, ws.kind, isDefault ? "" : label].join(GROUP_SEP);
 }
 
 export function decodeWorkspaceGroupKey(key: string): WorkspaceProjectMeta {
-  const [hostId = "", projectKey = "", projectName = ""] = key.split(GROUP_SEP);
-  return { hostId, projectKey, projectName };
+  const [hostId = "", projectKey = "", projectName = "", kind = "", label = ""] = key.split(GROUP_SEP);
+  return { hostId, projectKey, projectName, workspaceLabel: label || null, isWorktree: kind === "worktree" };
+}
+
+/**
+ * 按工作区切分可见行。分组按组内第一行出现的先后排列；行已按最近活动降序，
+ * 所以最活跃的工作区在最上面。
+ */
+export function groupByWorkspace(
+  rows: readonly Mainline[],
+  workspaces: ReadonlyMap<string, Pick<WorkspaceGroup, "label" | "isWorktree">>,
+): WorkspaceGroup[] {
+  const groups = new Map<string, Mainline[]>();
+  for (const row of rows) {
+    const list = groups.get(row.workspaceKey);
+    if (list) list.push(row);
+    else groups.set(row.workspaceKey, [row]);
+  }
+  return [...groups].map(([workspaceKey, mainlines]) => {
+    const info = workspaces.get(workspaceKey);
+    return { workspaceKey, label: info?.label ?? null, isWorktree: info?.isWorktree ?? false, mainlines };
+  });
 }
 
 const STATUS_RANK: Record<ClassifiedStatus, number> = {
@@ -73,6 +116,7 @@ interface MutableBucket {
   topStatus: ClassifiedStatus;
   topIsError: boolean;
   mainlines: Mainline[];
+  workspaces: Map<string, Pick<WorkspaceGroup, "label" | "isWorktree">>;
 }
 
 export function bucketizeMainlines(input: {
@@ -106,10 +150,17 @@ export function bucketizeMainlines(input: {
         topStatus: "closed",
         topIsError: false,
         mainlines: [],
+        workspaces: new Map(),
       };
       map.set(prefKey, bucket);
     }
     bucket.mainlines.push(item);
+    if (!bucket.workspaces.has(item.workspaceKey)) {
+      bucket.workspaces.set(item.workspaceKey, {
+        label: meta?.workspaceLabel ?? null,
+        isWorktree: meta?.isWorktree ?? false,
+      });
+    }
     if (isActiveStatus(item.status)) bucket.hasActive = true;
     if (item.ref.key === input.activeRootRefKey) bucket.hasCurrent = true;
     if (
@@ -123,7 +174,8 @@ export function bucketizeMainlines(input: {
 
   const pinned: ProjectBucket[] = [];
   const regular: ProjectBucket[] = [];
-  for (const bucket of map.values()) {
+  for (const { workspaces, ...rest } of map.values()) {
+    const bucket: ProjectBucket = { ...rest, workspaces: workspaces.size > 1 ? workspaces : null };
     (bucket.pinned ? pinned : regular).push(bucket);
   }
   if (input.flatten) return { pinned, recent: regular, older: [] };

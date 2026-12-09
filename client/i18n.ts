@@ -33,6 +33,9 @@ const en = {
     recent: "Recent",
     older: "Older projects",
   },
+  workspace: {
+    default: "Default",
+  },
   project: {
     unnamed: "Untitled project",
     orphan: "Other workspaces",
@@ -138,6 +141,9 @@ const zhCN = {
     pinned: "已置顶",
     recent: "最近活跃",
     older: "更早的项目",
+  },
+  workspace: {
+    default: "默认",
   },
   project: {
     unnamed: "未命名项目",

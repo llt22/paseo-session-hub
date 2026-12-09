@@ -1,12 +1,17 @@
 import type { AgentRef } from "@getpaseo/plugin/client";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { memo, type RefObject, useRef } from "react";
+import { Fragment, memo, type RefObject, useRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   PROJECT_ROW_LIMIT,
   type ProjectBucket,
-  limitProjectRows, projectBadgeColor, projectInitial } from "../domain/buckets";
+  groupByWorkspace,
+  limitProjectRows,
+  type Mainline,
+  projectBadgeColor,
+  projectInitial,
+} from "../domain/buckets";
 import { messages } from "../i18n";
 import type { SidebarUi } from "../theme";
 import { AgentRow } from "./agent-row";
@@ -110,6 +115,20 @@ function ProjectSectionImpl({
     ? { visible: [], hiddenCount: 0 }
     : limitProjectRows(bucket.mainlines, activeRootRefKey, rowsExpanded);
 
+  const renderRow = (item: Mainline) => (
+    <AgentRow
+      key={item.ref.key}
+      agentRef={item.ref}
+      status={item.status}
+      isError={item.isError}
+      activityTs={item.activityTs}
+      selected={item.ref.key === activeRootRefKey}
+      subtitle={null}
+      ui={ui}
+      onOpen={onOpenAgent}
+    />
+  );
+
   return (
     <View style={styles.group}>
       <View ref={headerRef} collapsable={false}>
@@ -193,19 +212,19 @@ function ProjectSectionImpl({
         </View>
       </View>
 
-      {visible.map((item) => (
-        <AgentRow
-          key={item.ref.key}
-          agentRef={item.ref}
-          status={item.status}
-          isError={item.isError}
-          activityTs={item.activityTs}
-          selected={item.ref.key === activeRootRefKey}
-          subtitle={null}
-          ui={ui}
-          onOpen={onOpenAgent}
-        />
-      ))}
+      {bucket.workspaces
+        ? groupByWorkspace(visible, bucket.workspaces).map((group) => (
+            <Fragment key={group.workspaceKey}>
+              <View style={styles.workspaceLabelRow} accessibilityRole="header">
+                {group.isWorktree ? <Icon name="GitBranch" size={11} color={palette.muted} /> : null}
+                <Text numberOfLines={1} style={styles.workspaceLabel}>
+                  {group.label ?? t("workspace.default")}
+                </Text>
+              </View>
+              {group.mainlines.map(renderRow)}
+            </Fragment>
+          ))
+        : visible.map(renderRow)}
       {hiddenCount > 0 ? (
         <ListLink
           ui={ui}
