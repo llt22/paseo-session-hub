@@ -576,16 +576,16 @@ export function HostSessionsSidebarView({
     retry: false,
   });
 
-  const formatProjectName = useCallback(
+  const getProjectSearchText = useCallback(
     (projectId: string, projectName: string): string => {
+      const parts = [projectName];
       const override = prefValues.projectAliases[projectName]?.trim();
-      if (override) return override;
-      if (HAS_CHINESE_RE.test(projectName)) return projectName;
+      if (override) parts.push(override);
       const fromId = rpcProjectLabels?.byId?.[projectId]?.trim();
-      if (fromId) return fromId;
+      if (fromId) parts.push(fromId);
       const fromName = rpcProjectLabels?.byName?.[projectName]?.trim();
-      if (fromName) return fromName;
-      return projectName;
+      if (fromName) parts.push(fromName);
+      return parts.join(" ").toLowerCase();
     },
     [prefValues.projectAliases, rpcProjectLabels],
   );
@@ -688,20 +688,16 @@ export function HostSessionsSidebarView({
       const hostLabel = (hostLabelMap.get(agent.hostId) ?? "").toLowerCase();
       if (hostLabel.includes(queryLower)) return true;
       const meta = workspaceMetaByKey.get(agent.workspace.key);
-      const rawProject = meta ? meta.projectName.toLowerCase() : "";
-      const displayProject = meta
-        ? formatProjectName(meta.projectId, meta.projectName).toLowerCase()
-        : "";
+      const projectText = meta ? getProjectSearchText(meta.projectId, meta.projectName) : "";
       const title = (agent.title ?? "").toLowerCase();
       const cwd = (agent.cwd ?? "").toLowerCase();
       return (
         title.includes(queryLower) ||
-        rawProject.includes(queryLower) ||
-        displayProject.includes(queryLower) ||
+        projectText.includes(queryLower) ||
         cwd.includes(queryLower)
       );
     },
-    [formatProjectName, hostLabelMap, queryLower, workspaceMetaByKey],
+    [getProjectSearchText, hostLabelMap, queryLower, workspaceMetaByKey],
   );
 
   const flatAgentRefs = useAgents({
@@ -750,7 +746,6 @@ export function HostSessionsSidebarView({
 
       let bucket = map.get(projectKey);
       if (!bucket) {
-        const displayName = formatProjectName(projectId, projectName);
         const pinned = pinnedSet.has(bucketKey) || pinnedSet.has(projectName);
         bucket = {
           bucketKey,
@@ -759,7 +754,7 @@ export function HostSessionsSidebarView({
           projectKey,
           projectId,
           projectName,
-          displayName,
+          displayName: projectName,
           projectRef: projectRefByKey.get(projectKey) ?? null,
           pinned,
           hasActive: false,
@@ -802,7 +797,6 @@ export function HostSessionsSidebarView({
     return { pinnedBuckets: pinnedList, recentBuckets: recent, olderBuckets: older };
   }, [
     activeKeySet,
-    formatProjectName,
     groupedByWorkspace,
     hostLabelMap,
     isSearching,
@@ -1131,7 +1125,7 @@ export function HostSessionsSidebarView({
                 navigation={navigation}
                 theme={theme}
                 onOpenMenu={setActionMenu}
-                formatProjectName={formatProjectName}
+                formatProjectName={(_projectId, projectName) => projectName}
               />
             ))}
           </View>
