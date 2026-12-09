@@ -1,4 +1,4 @@
-# Paseo 主线边栏（Mainline Sidebar）
+# Better Sidebar
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Paseo](https://img.shields.io/badge/Paseo-%3E%3D0.20.0-6366F1.svg)](https://paseo.sh)
@@ -57,7 +57,7 @@ paseo plugin install https://github.com/llt22/paseo-session-hub.git
 ```
 
 1. 客户端与主机端均需 **Paseo `>= 0.20.0`**。
-2. 打开 **Settings → Sidebar → Sidebar view**，选择「主线边栏」。侧边栏视图按设备保存，桌面端与手机端需各自选择一次。
+2. 打开 **Settings → Sidebar → Sidebar view**，选择「Better Sidebar」。侧边栏视图按设备保存，桌面端与手机端需各自选择一次。
 
 ---
 
