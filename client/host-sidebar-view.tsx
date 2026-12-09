@@ -37,12 +37,12 @@ const HAS_CHINESE_RE = /[\u4e00-\u9fff]/;
 const RECENT_PROJECT_LIMIT = 6;
 
 const PROJECT_BADGE_COLORS = [
-  "#5B7CFA",
-  "#2F9E77",
-  "#D97736",
-  "#9B6DF3",
-  "#3898B8",
-  "#C75C7A",
+  "#5869A8",
+  "#3F7F6B",
+  "#9D6B43",
+  "#7B63A6",
+  "#437D8C",
+  "#9B566E",
 ] as const;
 
 const DEFAULT_SIDEBAR_PREFS: HubPreferencesValues = {
@@ -225,7 +225,7 @@ function AgentRow({
         <View
           style={[
             styles.statusDot,
-            { backgroundColor: dotColor, opacity: isMutedDot ? 0.28 : 1 },
+            { backgroundColor: dotColor, opacity: isMutedDot ? 0.22 : 1 },
           ]}
         />
       </View>
@@ -373,9 +373,12 @@ function HostChip({
       style={({ pressed }) => [
         styles.hostChip,
         {
-          backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
+          backgroundColor: selected
+            ? theme.colors.surface2
+            : pressed
+              ? theme.colors.surface1
+              : "transparent",
         },
-        pressed && !selected && { opacity: 0.85 },
       ]}
     >
       {dotColor ? (
@@ -407,6 +410,7 @@ interface ProjectSectionProps {
   readonly bucket: ProjectBucketData;
   readonly showHostTag: boolean;
   readonly collapsed: boolean;
+  readonly isFirstInSection?: boolean;
   readonly activeAgentKey: string | null;
   readonly navigation: PluginSidebarViewProps["navigation"];
   readonly theme: PluginSidebarViewProps["theme"];
@@ -418,6 +422,7 @@ function ProjectSection({
   bucket,
   showHostTag,
   collapsed,
+  isFirstInSection = false,
   activeAgentKey,
   navigation,
   theme,
@@ -439,7 +444,7 @@ function ProjectSection({
     });
 
   return (
-    <View style={styles.projectGroup}>
+    <View style={[styles.projectGroup, isFirstInSection && styles.projectGroupFirst]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${collapsed ? "展开" : "折叠"}项目 ${bucket.displayName}`}
@@ -501,20 +506,14 @@ function ProjectSection({
                 <Icon name="MoreHorizontal" size={14} color={theme.colors.foregroundMuted} />
               </Pressable>
             </View>
-          ) : (
+          ) : collapsed ? (
             <View style={styles.projectCollapseHint}>
-              {collapsed ? (
-                <Text style={[styles.collapsedCount, { color: theme.colors.foregroundMuted }]}>
-                  {bucket.agents.length}
-                </Text>
-              ) : null}
-              <Icon
-                name={collapsed ? "ChevronRight" : "ChevronDown"}
-                size={12}
-                color={theme.colors.foregroundMuted}
-              />
+              <Text style={[styles.collapsedCount, { color: theme.colors.foregroundMuted }]}>
+                {bucket.agents.length}
+              </Text>
+              <Icon name="ChevronRight" size={12} color={theme.colors.foregroundMuted} />
             </View>
-          )}
+          ) : null}
         </View>
       </Pressable>
 
@@ -863,9 +862,12 @@ export function HostSessionsSidebarView({
               style={({ pressed }) => [
                 styles.hostChip,
                 {
-                  backgroundColor: isAllHosts ? theme.colors.surface2 : theme.colors.surface1,
+                  backgroundColor: isAllHosts
+                    ? theme.colors.surface2
+                    : pressed
+                      ? theme.colors.surface1
+                      : "transparent",
                 },
-                pressed && !isAllHosts && { opacity: 0.85 },
               ]}
             >
               <Text
@@ -938,59 +940,58 @@ export function HostSessionsSidebarView({
             />
           </Pressable>
         </View>
-      </View>
-
-      {/* 轻量活跃提示条（有活跃会话或开启了「只看活跃」时显示，点击直接筛选，不抽走原列表会话） */}
-      {activeCount > 0 || onlyActive ? (
-        <View style={[styles.activeStrip, { borderBottomColor: theme.colors.border }]}>
-          <View style={styles.activeStripCounts}>
-            {attentionRefs.length > 0 ? (
-              <View style={styles.activeItem}>
-                <View style={[styles.tinyDot, { backgroundColor: theme.colors.statusWarning }]} />
+        {/* 轻量活跃提示条：收进 topArea 内部，消除双分割线 */}
+        {activeCount > 0 || onlyActive ? (
+          <View style={styles.activeStrip}>
+            <View style={styles.activeStripCounts}>
+              {attentionRefs.length > 0 ? (
+                <View style={styles.activeItem}>
+                  <View style={[styles.tinyDot, { backgroundColor: theme.colors.statusWarning }]} />
+                  <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
+                    {attentionRefs.length} 需处理
+                  </Text>
+                </View>
+              ) : null}
+              {runningRefs.length > 0 ? (
+                <View style={styles.activeItem}>
+                  <View style={[styles.tinyDot, { backgroundColor: theme.colors.statusSuccess }]} />
+                  <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
+                    {runningRefs.length} 运行中
+                  </Text>
+                </View>
+              ) : null}
+              {activeCount === 0 && onlyActive ? (
                 <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
-                  {attentionRefs.length} 需处理
+                  当前无活跃会话
                 </Text>
-              </View>
-            ) : null}
-            {runningRefs.length > 0 ? (
-              <View style={styles.activeItem}>
-                <View style={[styles.tinyDot, { backgroundColor: theme.colors.statusSuccess }]} />
-                <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
-                  {runningRefs.length} 运行中
-                </Text>
-              </View>
-            ) : null}
-            {activeCount === 0 && onlyActive ? (
-              <Text style={[styles.activeText, { color: theme.colors.foregroundMuted }]}>
-                当前无活跃会话
-              </Text>
-            ) : null}
-          </View>
+              ) : null}
+            </View>
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setOnlyActive((v) => !v)}
-            style={[
-              styles.onlyActiveBtn,
-              {
-                backgroundColor: onlyActive ? theme.colors.surface2 : "transparent",
-              },
-            ]}
-          >
-            <Text
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setOnlyActive((v) => !v)}
               style={[
-                styles.onlyActiveText,
+                styles.onlyActiveBtn,
                 {
-                  color: onlyActive ? theme.colors.foreground : theme.colors.foregroundMuted,
-                  fontWeight: onlyActive ? "600" : "400",
+                  backgroundColor: onlyActive ? theme.colors.surface2 : "transparent",
                 },
               ]}
             >
-              {onlyActive ? "显示全部" : "只看活跃"}
-            </Text>
-          </Pressable>
-        </View>
-      ) : null}
+              <Text
+                style={[
+                  styles.onlyActiveText,
+                  {
+                    color: onlyActive ? theme.colors.foreground : theme.colors.foregroundMuted,
+                    fontWeight: onlyActive ? "600" : "400",
+                  },
+                ]}
+              >
+                {onlyActive ? "显示全部" : "只看活跃"}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
 
       {/* 2. 渐进分层主体：置顶项目 → 最近活跃项目 → 更早的项目（折叠） */}
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
@@ -1014,16 +1015,17 @@ export function HostSessionsSidebarView({
           ) : (
             <View>
               {pinnedBuckets.length > 0 ? (
-                <View style={styles.tierBlock}>
+                <View style={[styles.tierBlock, styles.tierBlockFirst]}>
                   <Text style={[styles.tierLabel, { color: theme.colors.foregroundMuted }]}>
                     已置顶
                   </Text>
-                  {pinnedBuckets.map((bucket) => (
+                  {pinnedBuckets.map((bucket, idx) => (
                     <ProjectSection
                       key={bucket.projectKey}
                       bucket={bucket}
                       showHostTag={isAllHosts}
                       collapsed={!isSearching && !onlyActive && collapsedProjects.has(`${bucket.hostId}::${bucket.projectKey}`)}
+                      isFirstInSection={idx === 0}
                       activeAgentKey={activeAgentKey}
                       navigation={navigation}
                       theme={theme}
@@ -1037,18 +1039,26 @@ export function HostSessionsSidebarView({
               ) : null}
 
               {recentBuckets.length > 0 ? (
-                <View style={styles.tierBlock}>
+                <View
+                  style={[
+                    styles.tierBlock,
+                    pinnedBuckets.length === 0 && styles.tierBlockFirst,
+                  ]}
+                >
                   {pinnedBuckets.length > 0 || olderBuckets.length > 0 ? (
                     <Text style={[styles.tierLabel, { color: theme.colors.foregroundMuted }]}>
                       最近活跃
                     </Text>
                   ) : null}
-                  {recentBuckets.map((bucket) => (
+                  {recentBuckets.map((bucket, idx) => (
                     <ProjectSection
                       key={bucket.projectKey}
                       bucket={bucket}
                       showHostTag={isAllHosts}
                       collapsed={!isSearching && !onlyActive && collapsedProjects.has(`${bucket.hostId}::${bucket.projectKey}`)}
+                      isFirstInSection={
+                        idx === 0 && (pinnedBuckets.length > 0 || olderBuckets.length > 0)
+                      }
                       activeAgentKey={activeAgentKey}
                       navigation={navigation}
                       theme={theme}
@@ -1348,25 +1358,25 @@ const styles = StyleSheet.create({
     minHeight: 0,
   },
   topArea: {
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 10,
-    gap: 8,
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    paddingBottom: 8,
+    gap: 7,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   hostChipsWrap: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: 6,
+    gap: 4,
   },
   hostChip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    paddingHorizontal: 9,
-    height: 26,
-    borderRadius: 7,
+    paddingHorizontal: 8,
+    height: 24,
+    borderRadius: 6,
   },
   hostChipDot: {
     width: 6,
@@ -1404,12 +1414,11 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   activeStrip: {
-    height: 30,
-    paddingHorizontal: 14,
+    height: 24,
+    paddingHorizontal: 2,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   activeStripCounts: {
     flexDirection: "row",
@@ -1447,24 +1456,32 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
   },
   tierBlock: {
-    marginTop: 6,
+    marginTop: 14,
+  },
+  tierBlockFirst: {
+    marginTop: 4,
   },
   tierLabel: {
     fontSize: 11,
     fontWeight: "500",
     paddingHorizontal: 18,
-    paddingTop: 6,
-    paddingBottom: 2,
-    opacity: 0.75,
+    paddingTop: 4,
+    paddingBottom: 0,
+    opacity: 0.72,
   },
   projectGroup: {
     marginTop: 10,
+  },
+  projectGroupFirst: {
+    marginTop: 6,
   },
   projectHeader: {
     flexDirection: "row",
     alignItems: "center",
     height: 30,
-    paddingHorizontal: 18,
+    paddingHorizontal: 10,
+    marginHorizontal: 8,
+    borderRadius: 8,
     gap: 10,
   },
   leadingSlot: {
@@ -1481,7 +1498,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   projectBadgeText: {
-    color: "#FFFFFF",
+    color: "rgba(255, 255, 255, 0.92)",
     fontSize: 11,
     fontWeight: "600",
     lineHeight: 13,
@@ -1540,7 +1557,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   agentTitle: {
-    fontSize: 13.5,
+    fontSize: 13,
     lineHeight: 18,
   },
   agentSubtitle: {
@@ -1567,8 +1584,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     height: 32,
-    paddingHorizontal: 18,
-    marginTop: 8,
+    paddingHorizontal: 10,
+    marginHorizontal: 8,
+    borderRadius: 8,
+    marginTop: 6,
     gap: 10,
   },
   olderToggleText: {
@@ -1602,18 +1621,25 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.35)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
+    backgroundColor: "rgba(0, 0, 0, 0.08)",
+    justifyContent: "flex-start",
+    alignItems: "flex-start",
+    paddingTop: 96,
+    paddingLeft: 16,
+    paddingRight: 16,
   },
   modalCard: {
-    width: "100%",
-    maxWidth: 280,
+    width: 248,
+    maxWidth: "100%",
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
-    padding: 10,
+    padding: 8,
     gap: 4,
+    shadowColor: "#000000",
+    shadowOpacity: 0.14,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
   },
   modalTitle: {
     fontSize: 11,
