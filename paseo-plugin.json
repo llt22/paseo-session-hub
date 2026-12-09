@@ -1,6 +1,6 @@
 {
   "id": "session-hub",
-  "description": "极简全局会话管理器与看板",
+  "description": "主线边栏（Mainline Sidebar）：聚焦主线会话，按最近活跃项目渐进分层，直达原生会话页",
   "requirements": {
     "paseo": ">=0.18.0"
   }
