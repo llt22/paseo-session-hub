@@ -289,6 +289,17 @@ function buildStyles(p: SidebarPalette, m: SidebarMetrics) {
       color: p.muted,
     },
     hostTag: { flexShrink: 0, maxWidth: 72, fontSize: 11, lineHeight: 16, color: p.muted, opacity: 0.7 },
+    noGitTag: {
+      flexShrink: 0,
+      fontSize: 10,
+      lineHeight: 14,
+      color: p.warning,
+      borderWidth: 1,
+      borderColor: p.warning,
+      borderRadius: 4,
+      paddingHorizontal: 4,
+      opacity: 0.85,
+    },
     projectRight: { flexDirection: "row", alignItems: "center", gap: 2 },
     headerButton: {
       width: m.headerButton,

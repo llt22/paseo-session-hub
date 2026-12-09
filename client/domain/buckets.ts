@@ -16,6 +16,8 @@ export interface WorkspaceProjectMeta {
   readonly hostId: string;
   readonly projectKey: string;
   readonly projectName: string;
+  /** 项目目录不是 git 仓库（Paseo 的 projectKind 不是 git）。 */
+  readonly notGit: boolean;
   /** 工作区显示名（标题、名称或分支）；都为空时为 null。 */
   readonly workspaceLabel: string | null;
   readonly isWorktree: boolean;
@@ -46,6 +48,8 @@ export interface ProjectBucket {
   /** 项目显示名；孤儿桶（找不到工作区元数据）为 null。 */
   readonly projectName: string | null;
   readonly projectRef: ProjectRef | null;
+  /** 项目目录不是 git 仓库，标题上提示「无 git」。 */
+  readonly notGit: boolean;
   readonly pinned: boolean;
   readonly hasActive: boolean;
   readonly hasCurrent: boolean;
@@ -69,6 +73,7 @@ export function workspaceGroupKey(ws: {
   readonly hostId: string;
   readonly project: { readonly key: string };
   readonly projectDisplayName: string;
+  readonly projectKind: string;
   readonly kind: string;
   readonly name: string;
   readonly title: string | null;
@@ -76,15 +81,17 @@ export function workspaceGroupKey(ws: {
 }): string {
   // 和原生侧边栏一样显示工作区自己的名字，不再把 main/master 改写成「默认」，免得看不出会话落在哪。
   const label = ws.title?.trim() || ws.name.trim() || ws.branch?.trim() || "";
-  return [ws.hostId, ws.project.key, ws.projectDisplayName, ws.kind, label].join(GROUP_SEP);
+  return [ws.hostId, ws.project.key, ws.projectDisplayName, ws.kind, label, ws.projectKind].join(GROUP_SEP);
 }
 
 export function decodeWorkspaceGroupKey(key: string): WorkspaceProjectMeta {
-  const [hostId = "", projectKey = "", projectName = "", kind = "", label = ""] = key.split(GROUP_SEP);
+  const [hostId = "", projectKey = "", projectName = "", kind = "", label = "", projectKind = "git"] =
+    key.split(GROUP_SEP);
   return {
     hostId,
     projectKey,
     projectName,
+    notGit: projectKind !== "git",
     workspaceLabel: label || null,
     isWorktree: kind === "worktree",
     icon: workspaceIcon(kind),
@@ -138,6 +145,7 @@ interface MutableBucket {
   projectKey: string;
   projectName: string | null;
   projectRef: ProjectRef | null;
+  notGit: boolean;
   pinned: boolean;
   hasActive: boolean;
   hasCurrent: boolean;
@@ -172,6 +180,7 @@ export function bucketizeMainlines(input: {
         projectKey,
         projectName,
         projectRef: input.projectRefs.get(projectKey) ?? null,
+        notGit: meta?.notGit ?? false,
         pinned: isProjectPinned(input.pinned, hostId, projectKey, projectName),
         hasActive: false,
         hasCurrent: false,

@@ -41,6 +41,7 @@ const en = {
   project: {
     unnamed: "Untitled project",
     orphan: "Other workspaces",
+    noGit: "No git",
     newWorkspace: "New workspace",
     menu: "{{project}} actions",
     pin: "Pin project",
@@ -152,6 +153,7 @@ const zhCN = {
   project: {
     unnamed: "未命名项目",
     orphan: "其他工作区",
+    noGit: "无 git",
     newWorkspace: "新建工作区",
     menu: "项目 {{project}} 操作",
     pin: "置顶项目",

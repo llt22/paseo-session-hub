@@ -176,6 +176,11 @@ function ProjectSectionImpl({
             <Text numberOfLines={1} style={styles.projectName}>
               {name}
             </Text>
+            {bucket.notGit ? (
+              <Text numberOfLines={1} style={styles.noGitTag}>
+                {t("project.noGit")}
+              </Text>
+            ) : null}
             {hostTag ? (
               <Text numberOfLines={1} style={styles.hostTag}>
                 {hostTag}
