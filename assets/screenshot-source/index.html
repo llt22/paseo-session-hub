@@ -1,0 +1,113 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<script src="icons.js"></script>
+<style>
+:root{--bg:#131316;--s0:#18181b;--s1:#1f1f22;--s2:#27272a;--fg:#fafafa;--muted:#a1a1aa;--border:#27272a;--ok:#6cb17b;--warn:#c09664;--danger:#d8847b;
+--hover:rgba(250,250,250,.048);--sel:rgba(250,250,250,.087)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;background:var(--s0);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;color:var(--fg);display:flex;overflow:hidden;-webkit-font-smoothing:antialiased}
+svg{display:block;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.side{width:304px;background:var(--bg);border-right:1px solid var(--border);display:flex;flex-direction:column}
+.titlebar{height:40px;display:flex;align-items:center;padding:0 14px;gap:8px}
+.dots{display:flex;gap:8px}.dots i{width:12px;height:12px;border-radius:6px;background:#3a3a3f;display:block}
+.top{padding:8px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid var(--border)}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chip{display:flex;align-items:center;gap:5px;padding:0 8px;height:24px;border-radius:6px;font-size:12px;line-height:16px;color:var(--muted)}
+.chip.on{background:var(--sel);color:var(--fg);font-weight:500}
+.searchrow{display:flex;align-items:center;gap:4px}
+.search{flex:1;height:28px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--border);border-radius:6px;background:var(--s2);font-size:12px;color:var(--muted)}
+.ibtn{width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center}
+.strip{min-height:20px;padding:0 2px;display:flex;align-items:center;justify-content:space-between}
+.counts{display:flex;gap:10px;align-items:center}.ci{display:flex;align-items:center;gap:5px;font-size:12px;line-height:16px;color:var(--muted)}
+.toggle{font-size:12px;color:var(--muted);padding:2px 6px}
+.scroll{padding:6px 8px 8px;overflow:hidden;flex:1}
+.sh{min-height:32px;margin:0 -8px;padding:0 20px 0 16px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.sh.ruled{border-top:1px solid var(--border)}.sh .cnt{opacity:.65}.sh .grow{flex:1;display:flex;justify-content:flex-end;margin-right:-5px}
+.body{padding-top:6px}
+.group{padding-bottom:14px}
+.ph{min-height:30px;padding:0 12px 0 8px;margin-bottom:2px;border-radius:8px;display:flex;align-items:center;gap:8px}
+.slot{width:16px;height:20px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.badge{width:16px;height:16px;border-radius:4px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:9px;line-height:11px}
+.pname{font-size:13px;line-height:16px;font-weight:500;color:var(--muted);white-space:nowrap}
+.nogit{font-size:10px;line-height:14px;color:var(--warn);border:1px solid var(--warn);border-radius:4px;padding:0 4px;opacity:.85;white-space:nowrap}
+.ph .sp{flex:1}.chev{margin-right:-5px}
+.row{min-height:36px;padding:8px 12px 8px 8px;margin-bottom:2px;border-radius:8px;display:flex;align-items:flex-start;gap:2px}
+.row.sel{background:var(--sel)}
+.row .t{flex:1;font-size:14px;line-height:20px;color:var(--fg);opacity:.76}
+.row.sel .t{opacity:1}
+.row .tm{font-size:12px;line-height:20px;color:var(--muted);opacity:.65;margin-right:-2px;padding-left:8px;white-space:nowrap}
+.idle{width:7px;height:7px;border-radius:4px;background:var(--muted);opacity:.22}
+.link{height:24px;padding:0 12px 0 8px;display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
+.main{flex:1;display:flex;flex-direction:column}
+.mh{height:40px;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 20px;gap:10px;font-size:13px;color:var(--fg)}
+.mh .sub{color:var(--muted)}
+.conv{flex:1;padding:28px 0;display:flex;flex-direction:column;align-items:center;gap:20px;overflow:hidden}
+.col{width:680px;display:flex;flex-direction:column;gap:18px}
+.u{align-self:flex-end;max-width:480px;background:var(--s2);border-radius:14px;padding:10px 14px;font-size:14px;line-height:21px}
+.a{font-size:14px;line-height:22px;color:#e4e4e7}
+.a ul{margin:6px 0 0 18px}.a li{margin:3px 0}
+.tool{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--s1)}
+.tool code{font-family:ui-monospace,Menlo,monospace;color:#d4d4d8}
+.comp{width:680px;margin:0 auto 22px;border:1px solid var(--border);border-radius:14px;background:var(--s1);padding:12px 14px;display:flex;flex-direction:column;gap:14px}
+.comp .ph2{font-size:14px;color:#71717a}.comp .bar{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
+.comp .send{margin-left:auto;width:28px;height:28px;border-radius:14px;background:#e4e4e7;display:flex;align-items:center;justify-content:center}
+.spin{transform:rotate(40deg)}.bell{transform:rotate(-12deg)}
+</style></head><body>
+<div class="side">
+  <div class="titlebar"><div class="dots"><i></i><i></i><i></i></div></div>
+  <div class="top" id="top"></div>
+  <div class="scroll" id="list"></div>
+</div>
+<div class="main" id="main"></div>
+<script>
+const I=(n,s,c,cls="")=>`<svg class="${cls}" width="${s}" height="${s}" viewBox="0 0 24 24" stroke="${c}">${ICONS[n]}</svg>`;
+const lang=new URLSearchParams(location.search).get("lang")||"en";
+const C={ok:"#6cb17b",warn:"#c09664",danger:"#d8847b",muted:"#a1a1aa",fg:"#fafafa"};
+const COLORS=["#368080","#b06260","#8f7838","#5179b0","#7a5aa6","#4f8a5b","#a5694a","#5a6fa6","#9a5a7c","#6b7d3a"];
+const color=s=>{let h=0;for(const ch of s)h=(h*31+ch.charCodeAt(0))>>>0;return COLORS[h%COLORS.length]};
+const T={en:{all:"All",h1:"MacBook Pro",h2:"Build server",search:"Search sessions or projects...",att:"1 need attention",run:"2 running",only:"Only active",
+pinned:"Pinned",recent:"Recent",older:"Older projects",nogit:"Not a Git repo",more:"Show 4 more",
+rows:{a1:"Migrate checkout to the new payments API",a2:"Fix flaky login test on CI",b1:"Add rate limiting to public endpoints",b2:"Write OpenAPI docs for v2 routes",
+c1:"Audit color tokens for contrast and dark mode across all components",c2:"Rename Button variants",d1:"Draft release notes for 2.4"},
+t:{now:"now","2m":"2m","1h":"1h","3h":"3h","12m":"12m","1d":"1d","5h":"5h"},
+conv:{u:"Move the checkout flow off the legacy payments client and onto the v3 API. Keep the existing tests green.",
+a1:"I traced every call into the legacy client. There are four call sites, all in the checkout module.",
+li:["Swap the client in <code>checkout/session.ts</code> and the refund path","Map the v3 error codes to the existing UI messages","Delegated the test run to a helper session; it reports back here"],
+tool:"Running <code>bun test checkout</code> · 42 passed, 3 remaining",ph:"Ask anything, @ to mention files",model:"Opus · High"}},
+zh:{all:"全部",h1:"MacBook Pro",h2:"构建服务器",search:"搜索会话或项目...",att:"1 需处理",run:"2 运行中",only:"只看活跃",
+pinned:"已置顶",recent:"最近活跃",older:"更早的项目",nogit:"非 Git 仓库",more:"显示更多（4）",
+rows:{a1:"把结账流程迁移到新版支付接口",a2:"修复 CI 上不稳定的登录测试",b1:"给公开接口加限流",b2:"补齐 v2 路由的 OpenAPI 文档",
+c1:"检查所有组件的颜色变量，确保对比度达标并适配深色模式",c2:"统一按钮组件的变体命名",d1:"起草 2.4 版本的发布说明"},
+t:{now:"刚刚","2m":"2m","1h":"1h","3h":"3h","12m":"12m","1d":"1d","5h":"5h"},
+conv:{u:"把结账流程从旧版支付客户端迁到 v3 接口，现有测试要保持通过。",
+a1:"我梳理了所有调用旧客户端的地方，一共 4 处，都在结账模块里。",
+li:["替换 <code>checkout/session.ts</code> 和退款流程里的客户端","把 v3 的错误码映射到现有的界面提示","测试交给了一个子会话去跑，结果会汇报到这里"],
+tool:"正在运行 <code>bun test checkout</code> · 已通过 42 个，剩余 3 个",ph:"输入问题，用 @ 引用文件",model:"Opus · High"}}}[lang];
+// 简体中文时间格式以插件 i18n 为准
+const st={run:I("loader-circle",13,C.ok,"spin"),att:I("bell",12,C.warn,"bell"),idle:'<div class="idle"></div>'};
+document.getElementById("top").innerHTML=`
+<div class="chips"><div class="chip on">${T.all}</div><div class="chip">${I("loader-circle",13,C.ok,"spin")}${T.h1}</div><div class="chip">${T.h2}</div></div>
+<div class="searchrow"><div class="search">${I("search",13,C.muted)}<span>${T.search}</span></div><div class="ibtn">${I("settings-2",14,C.muted)}</div></div>
+<div class="strip"><div class="counts"><div class="ci">${st.att}<span>${T.att}</span></div><div class="ci">${st.run}<span>${T.run}</span></div></div><div class="toggle">${T.only}</div></div>`;
+const row=(s,k,tm,sel)=>`<div class="row${sel?" sel":""}"><div class="slot">${st[s]}</div><div class="t">${T.rows[k]}</div><div class="tm">${T.t[tm]}</div></div>`;
+const proj=(name,rows,extra="")=>`<div class="group"><div class="ph"><div class="slot"><div class="badge" style="background:${color(name)}">${name[0].toUpperCase()}</div></div><span class="pname">${name}</span>${extra}<div class="sp"></div><div class="chev">${I("chevron-down",14,C.muted)}</div></div>${rows}</div>`;
+document.getElementById("list").innerHTML=`
+<div class="sh">${T.pinned}</div>
+<div class="body">${proj("aurora-web",row("run","a1","2m",true)+row("idle","a2","1h"))}</div>
+<div class="sh ruled">${T.recent}</div>
+<div class="body">
+${proj("atlas-api",row("att","b1","now")+row("idle","b2","3h"))}
+${proj("design-system",row("run","c1","12m")+`<div class="link">${I("chevron-down",14,C.muted)}<span>${T.more}</span></div>`)}
+${proj("notes",row("idle","d1","5h"),`<span class="nogit">${T.nogit}</span>`)}
+</div>
+<div class="sh ruled">${T.older}<span class="cnt">7</span><div class="grow">${I("chevron-right",14,C.muted)}</div></div>`;
+const cv=T.conv;
+document.getElementById("main").innerHTML=`
+<div class="mh">${I("panel-left",15,C.muted)}<span>${T.rows.a1}</span><span class="sub">· aurora-web</span></div>
+<div class="conv"><div class="col">
+<div class="u">${cv.u}</div>
+<div class="a">${cv.a1}<ul>${cv.li.map(x=>`<li>${x}</li>`).join("")}</ul></div>
+<div class="tool">${I("loader-circle",13,C.ok,"spin")}<span>${cv.tool}</span></div>
+</div></div>
+<div class="comp"><div class="ph2">${cv.ph}</div><div class="bar">${I("plus",15,C.muted)}${I("paperclip",14,C.muted)}<span>${cv.model}</span><div class="send">${I("arrow-up",15,"#18181b")}</div></div></div>`;
+</script></body></html>

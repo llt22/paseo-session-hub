@@ -5,6 +5,8 @@
 
 [English](README.md) | 简体中文
 
+![Better Sidebar](assets/screenshot-zh-CN.png)
+
 [Paseo](https://paseo.sh) 的侧边栏视图：一件事只占一行，而不是每个 agent 一行。子会话和交接出去的会话都收进它所属的那条会话里，会话再多也看得清，一眼就知道哪里在等你。
 
 ## 什么是主线
@@ -80,6 +82,8 @@ client/
 shared/settings.ts            设备偏好 Schema
 index.client.tsx              入口：注册侧边栏视图
 ```
+
+截图里的项目和会话都是虚构的。重新生成：用 Chrome 以 1280×800、2 倍缩放打开 `assets/screenshot-source/index.html?lang=zh`（英文用 `?lang=en`）截图。
 
 界面只用 React Native 原语和 `@getpaseo/plugin/client/ui` 的组件，不依赖 DOM。插件 ID 保持 `session-hub`，已安装的用户和保存的偏好不受影响。
 

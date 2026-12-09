@@ -7,6 +7,8 @@
     "index.client.tsx",
     "client/",
     "shared/",
+    "assets/screenshot-en.png",
+    "assets/screenshot-zh-CN.png",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
     "README.md",

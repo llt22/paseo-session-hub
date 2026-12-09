@@ -5,6 +5,8 @@
 
 English | [简体中文](README.zh-CN.md)
 
+![Better Sidebar](assets/screenshot-en.png)
+
 A sidebar view for [Paseo](https://paseo.sh) that shows one row per line of work instead of one row per agent. Sub-agents and hand-offs fold into the session that owns them, so a busy day stays readable and you can see at a glance who needs you.
 
 ## What is a mainline
@@ -80,6 +82,8 @@ client/
 shared/settings.ts            device preferences schema
 index.client.tsx              entry: registers the sidebar view
 ```
+
+Screenshots use made-up projects and sessions. Regenerate them by opening `assets/screenshot-source/index.html?lang=en` (or `?lang=zh`) in Chrome at 1280×800, 2× scale.
 
 The UI uses only React Native primitives and components from `@getpaseo/plugin/client/ui`; it does not touch the DOM. The plugin ID stays `session-hub` so existing installs and preferences keep working.
 

@@ -2,13 +2,19 @@
   "id": "session-hub",
   "name": "Better Sidebar",
   "description": "One row per line of work. Folds sub-agents into their mainline and shows at a glance what needs you.",
+  "media": [
+    "assets/screenshot-en.png"
+  ],
   "requirements": {
     "paseo": ">=0.20.0"
   },
   "translations": {
     "zh-CN": {
       "name": "Better Sidebar",
-      "description": "一件事只占一行：子会话收进所属主线，一眼看出哪里在等你。"
+      "description": "一件事只占一行：子会话收进所属主线，一眼看出哪里在等你。",
+      "media": [
+        "assets/screenshot-zh-CN.png"
+      ]
     }
   }
 }
