@@ -10,7 +10,7 @@ const hubPreferencesSchema = z.object({
   /** 侧边栏视图排序模式：grouped=按项目，activity=按时间。 */
   sidebarSortMode: z.enum(["grouped", "activity"]).default("grouped"),
   /** 项目内是否按工作区分组显示。 */
-  sidebarShowWorkspaces: z.boolean().default(true),
+  sidebarShowWorkspaces: z.boolean().default(false),
 });
 
 export type HubPreferencesValues = z.infer<typeof hubPreferencesSchema>;
@@ -20,7 +20,7 @@ export const DEFAULT_HUB_PREFERENCES: HubPreferencesValues = {
   sidebarCollapsedProjects: [],
   sidebarSelectedHostId: null,
   sidebarSortMode: "grouped",
-  sidebarShowWorkspaces: true,
+  sidebarShowWorkspaces: false,
 };
 
 /**
