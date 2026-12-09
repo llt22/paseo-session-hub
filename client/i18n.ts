@@ -3,7 +3,7 @@ import { defineTranslations } from "@getpaseo/plugin/client";
 const en = {
   view: {
     title: "Better Sidebar",
-    description: "One row per line of work; sub-agents fold into their mainline",
+    description: "One row per task; sub-agents fold into the session that owns them",
   },
   hosts: {
     all: "All",

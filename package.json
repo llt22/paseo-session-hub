@@ -26,5 +26,5 @@
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
   },
-  "description": "One row per line of work: a Paseo sidebar view that folds sub-agents into their mainline and shows who needs you."
+  "description": "Too many agents to follow? One row per task: sub-agents fold into the session that owns them, and anything waiting on you stands out."
 }
