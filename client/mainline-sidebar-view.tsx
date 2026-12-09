@@ -5,12 +5,11 @@ import {
   type ProjectRef,
   useAgents,
   useHosts,
-  usePaseo,
   useProjects,
   useTranslation,
   useWorkspaces,
 } from "@getpaseo/plugin/client";
-import { Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ALL_HOSTS_ID } from "../shared/settings";
@@ -45,7 +44,6 @@ import { useSidebarUi } from "./theme";
 
 type MenuState =
   | { readonly type: "options"; readonly anchor: MenuAnchor }
-  | { readonly type: "agent"; readonly anchor: MenuAnchor; readonly ref: AgentRef; readonly title: string }
   | { readonly type: "project"; readonly anchor: MenuAnchor; readonly bucket: ProjectBucket };
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
@@ -54,8 +52,6 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
   const ui = useSidebarUi(theme, layout);
   const { styles, palette, metrics } = ui;
   const { t } = useTranslation(messages);
-  const toast = useToast();
-  const paseo = usePaseo();
   const prefs = usePreferences();
   const hosts = useHosts();
 
@@ -65,8 +61,6 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
   const [expandedRows, setExpandedRows] = useState<ReadonlySet<string>>(EMPTY_SET);
   const [flatLimit, setFlatLimit] = useState(FLAT_PAGE_SIZE);
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const [confirmArchive, setConfirmArchive] = useState(false);
-  const [archiving, setArchiving] = useState(false);
   const optionsButtonRef = useRef<View>(null);
 
   // 宿主每次渲染可能传新的 navigation 对象，回调经 ref 读取以保持引用稳定。
@@ -188,35 +182,10 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
       return next;
     });
   }, []);
-  const openAgentMenu = useCallback((ref: AgentRef, title: string, anchor: MenuAnchor) => {
-    setConfirmArchive(false);
-    setMenu({ type: "agent", ref, title, anchor });
-  }, []);
   const openProjectMenu = useCallback((bucket: ProjectBucket, anchor: MenuAnchor) => {
     setMenu({ type: "project", bucket, anchor });
   }, []);
-  const closeMenu = useCallback(() => {
-    setMenu(null);
-    setConfirmArchive(false);
-  }, []);
-
-  const handleArchive = async (ref: AgentRef) => {
-    if (archiving) return;
-    if (!confirmArchive) {
-      setConfirmArchive(true);
-      return;
-    }
-    setArchiving(true);
-    try {
-      await paseo.agents.ref(ref).archive();
-      closeMenu();
-    } catch (error) {
-      setConfirmArchive(false);
-      toast.error(`${t("agent.archiveFailed")} (${String(error)})`);
-    } finally {
-      setArchiving(false);
-    }
-  };
+  const closeMenu = useCallback(() => setMenu(null), []);
 
   // ---- 渲染片段 ----
   const forceAll = isSearching || onlyActive;
@@ -232,10 +201,8 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
       ui={ui}
       onToggleCollapse={toggleCollapse}
       onToggleRows={toggleRows}
-      onNewWorkspace={newWorkspace}
       onOpenProjectMenu={openProjectMenu}
       onOpenAgent={openAgent}
-      onOpenAgentMenu={openAgentMenu}
     />
   );
 
@@ -328,7 +295,6 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
               subtitle={multiHost && filterHostId === null ? `${hostLabel} · ${project}` : project}
               ui={ui}
               onOpen={openAgent}
-              onOpenMenu={openAgentMenu}
             />
           );
         })}
@@ -399,30 +365,6 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
               setOnlyActive((v) => !v);
               closeMenu();
             }}
-          />
-        </MenuOverlay>
-      );
-    }
-    if (menu.type === "agent") {
-      const { ref } = menu;
-      return (
-        <MenuOverlay anchor={menu.anchor} width={260} ui={ui} onClose={closeMenu}>
-          <MenuItem
-            ui={ui}
-            label={t("agent.open")}
-            icon="ArrowUpRight"
-            onPress={() => {
-              openAgent(ref);
-              closeMenu();
-            }}
-          />
-          <MenuItem
-            ui={ui}
-            danger
-            disabled={archiving}
-            label={archiving ? t("agent.archiving") : confirmArchive ? t("agent.archiveConfirm") : t("agent.archive")}
-            icon={confirmArchive ? "TriangleAlert" : "Archive"}
-            onPress={() => void handleArchive(ref)}
           />
         </MenuOverlay>
       );

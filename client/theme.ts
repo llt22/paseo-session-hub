@@ -65,7 +65,6 @@ export interface SidebarPalette {
   /** 侧边栏选中/按下底：foreground 叠 8.7%（深）/ 14.7%（浅）。 */
   readonly selected: string;
   /** 小图标按钮自身悬停底：foreground 叠 8%（深）/ 6%（浅）。 */
-  readonly interaction: string;
   readonly success: string;
   readonly warning: string;
   readonly danger: string;
@@ -79,7 +78,6 @@ export interface SidebarMetrics {
   readonly badgeSize: number;
   readonly smallIcon: number;
   readonly headerButton: number;
-  readonly rowButton: number;
   readonly chevronSize: number;
 }
 
@@ -97,7 +95,6 @@ function buildPalette(colors: ThemeColors): SidebarPalette {
     accent: colors.accent,
     hover: withAlpha(fg, isDark ? 0.048 : 0.069, colors.surface1),
     selected: withAlpha(fg, isDark ? 0.087 : 0.147, colors.surface2),
-    interaction: withAlpha(fg, isDark ? 0.08 : 0.06, colors.surface2),
     success: colors.statusSuccess,
     warning: colors.statusWarning,
     danger: colors.statusDanger,
@@ -114,7 +111,6 @@ function buildMetrics(compact: boolean): SidebarMetrics {
         badgeSize: 20,
         smallIcon: 18,
         headerButton: 32,
-        rowButton: 32,
         chevronSize: 18,
       }
     : {
@@ -125,14 +121,8 @@ function buildMetrics(compact: boolean): SidebarMetrics {
         badgeSize: 16,
         smallIcon: 14,
         headerButton: 24,
-        rowButton: 18,
         chevronSize: 14,
       };
-}
-
-/** 尾部图标的中心落在行右侧 14px 的对齐线上（内容右内边距 12 + 2）。 */
-function railMargin(box: number): number {
-  return 2 - box / 2;
 }
 
 function buildStyles(p: SidebarPalette, m: SidebarMetrics) {
@@ -352,23 +342,6 @@ function buildStyles(p: SidebarPalette, m: SidebarMetrics) {
       marginRight: -2,
     },
     // 与标题首行顶部对齐：行上内边距之下、行右内边距之内。
-    rowActions: {
-      position: "absolute",
-      top: rowPadV,
-      right: 12,
-      flexDirection: "row",
-      alignItems: "center",
-    },
-    rowActionsInline: { flexDirection: "row", alignItems: "center" },
-    rowButton: {
-      width: m.rowButton,
-      height: m.rowButton,
-      borderRadius: m.compact ? 6 : 4,
-      marginRight: railMargin(m.rowButton),
-      marginTop: m.compact ? -6 : 1,
-      alignItems: "center",
-      justifyContent: "center",
-    },
     hidden: { opacity: 0 },
     link: {
       height: m.compact ? 36 : 24,

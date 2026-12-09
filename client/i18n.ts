@@ -37,7 +37,6 @@ const en = {
     unnamed: "Untitled project",
     orphan: "Other workspaces",
     newWorkspace: "New workspace",
-    newWorkspaceIn: "New workspace in {{project}}",
     menu: "{{project}} actions",
     pin: "Pin project",
     unpin: "Unpin project",
@@ -46,12 +45,6 @@ const en = {
   },
   agent: {
     untitled: "Untitled session",
-    menu: "{{title}} actions",
-    open: "Open session",
-    archive: "Archive session",
-    archiveConfirm: "Click again to archive",
-    archiving: "Archiving...",
-    archiveFailed: "Couldn't archive the session. Try again.",
     a11y: "{{title}}, {{status}}",
   },
   status: {
@@ -150,7 +143,6 @@ const zhCN = {
     unnamed: "未命名项目",
     orphan: "其他工作区",
     newWorkspace: "新建工作区",
-    newWorkspaceIn: "在 {{project}} 中新建工作区",
     menu: "项目 {{project}} 操作",
     pin: "置顶项目",
     unpin: "取消置顶",
@@ -159,12 +151,6 @@ const zhCN = {
   },
   agent: {
     untitled: "未命名会话",
-    menu: "会话 {{title}} 操作",
-    open: "打开会话",
-    archive: "归档会话",
-    archiveConfirm: "再次点击确认归档",
-    archiving: "归档中...",
-    archiveFailed: "归档会话失败，请重试",
     a11y: "{{title}}，{{status}}",
   },
   status: {

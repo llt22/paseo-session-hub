@@ -1,4 +1,4 @@
-import type { AgentRef, ProjectRef } from "@getpaseo/plugin/client";
+import type { AgentRef } from "@getpaseo/plugin/client";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { memo, type RefObject, useRef } from "react";
@@ -26,10 +26,8 @@ export interface ProjectSectionProps {
   readonly ui: SidebarUi;
   readonly onToggleCollapse: (prefKey: string) => void;
   readonly onToggleRows: (prefKey: string) => void;
-  readonly onNewWorkspace: (ref: ProjectRef) => void;
   readonly onOpenProjectMenu: (bucket: ProjectBucket, anchor: MenuAnchor) => void;
   readonly onOpenAgent: (ref: AgentRef) => void;
-  readonly onOpenAgentMenu: (ref: AgentRef, title: string, anchor: MenuAnchor) => void;
 }
 
 function HeaderButton({
@@ -84,10 +82,8 @@ function ProjectSectionImpl({
   ui,
   onToggleCollapse,
   onToggleRows,
-  onNewWorkspace,
   onOpenProjectMenu,
   onOpenAgent,
-  onOpenAgentMenu,
 }: ProjectSectionProps) {
   const { t } = useTranslation(messages);
   const { styles, palette, metrics } = ui;
@@ -113,7 +109,6 @@ function ProjectSectionImpl({
   const { visible, hiddenCount } = isCollapsed
     ? { visible: [], hiddenCount: 0 }
     : limitProjectRows(bucket.mainlines, activeRootRefKey, rowsExpanded);
-  const projectRef = bucket.projectRef;
 
   return (
     <View style={styles.group}>
@@ -165,7 +160,7 @@ function ProjectSectionImpl({
           </View>
           {/* 占位：右侧按钮绝对定位在上面，这里保证名称不被遮住。 */}
           <View
-            style={{ width: metrics.headerButton * 2 + metrics.chevronSize + (metrics.compact ? -3 : -1) }}
+            style={{ width: metrics.headerButton + metrics.chevronSize + (metrics.compact ? -3 : -1) }}
           />
         </Pressable>
         <View
@@ -181,18 +176,6 @@ function ProjectSectionImpl({
             reveal={handlers}
             buttonRef={kebabRef}
           />
-          {projectRef ? (
-            <HeaderButton
-              ui={ui}
-              icon="Plus"
-              label={t("project.newWorkspaceIn", { project: name })}
-              visible={showActions}
-              onPress={() => onNewWorkspace(projectRef)}
-              reveal={handlers}
-            />
-          ) : (
-            <View style={{ width: metrics.headerButton }} />
-          )}
           <Pressable
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
@@ -221,7 +204,6 @@ function ProjectSectionImpl({
           subtitle={null}
           ui={ui}
           onOpen={onOpenAgent}
-          onOpenMenu={onOpenAgentMenu}
         />
       ))}
       {hiddenCount > 0 ? (
@@ -238,5 +220,5 @@ function ProjectSectionImpl({
   );
 }
 
-/** 项目分组：标题行（身份色块、名称、操作、常驻折叠箭头）+ 主线行，行数超过上限时折叠成「显示更多」。 */
+/** 项目分组：标题行（身份色块、名称、菜单、常驻折叠箭头）+ 主线行，行数超过上限时折叠成「显示更多」。 */
 export const ProjectSection = memo(ProjectSectionImpl);
