@@ -1,4 +1,4 @@
-import type { AgentRef } from "@getpaseo/plugin/client";
+import type { AgentRef, WorkspaceRef } from "@getpaseo/plugin/client";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { Fragment, memo, type RefObject, useRef } from "react";
@@ -33,6 +33,9 @@ export interface ProjectSectionProps {
   readonly onToggleRows: (prefKey: string) => void;
   readonly onOpenProjectMenu: (bucket: ProjectBucket, anchor: MenuAnchor) => void;
   readonly onOpenAgent: (ref: AgentRef) => void;
+  /** 关闭时不分工作区，主线直接列在项目下。 */
+  readonly showWorkspaces: boolean;
+  readonly onOpenWorkspace: (ref: WorkspaceRef) => void;
 }
 
 function HeaderButton({
@@ -89,6 +92,8 @@ function ProjectSectionImpl({
   onToggleRows,
   onOpenProjectMenu,
   onOpenAgent,
+  showWorkspaces,
+  onOpenWorkspace,
 }: ProjectSectionProps) {
   const { t } = useTranslation(messages);
   const { styles, palette, metrics } = ui;
@@ -212,24 +217,33 @@ function ProjectSectionImpl({
         </View>
       </View>
 
-      {bucket.workspaces
-        ? groupByWorkspace(visible, bucket.workspaces).map((group) => (
-            <Fragment key={group.workspaceKey}>
-              <View
-                style={styles.workspaceLabelRow}
-                accessibilityRole="header"
-                accessibilityLabel={t("workspace.a11y", { name: group.label ?? t("workspace.default") })}
-              >
-                <View style={styles.iconSlot}>
-                  <Icon name={group.icon} size={12} color={palette.muted} />
-                </View>
-                <Text numberOfLines={1} style={styles.workspaceLabel}>
-                  {group.label ?? t("workspace.default")}
-                </Text>
-              </View>
-              {group.mainlines.map(renderRow)}
-            </Fragment>
-          ))
+      {showWorkspaces
+        ? groupByWorkspace(visible, bucket.workspaces).map((group) => {
+            const label = group.label ?? t("workspace.default");
+            const ref = group.ref;
+            return (
+              <Fragment key={group.workspaceKey}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("workspace.a11y", { name: label })}
+                  disabled={!ref}
+                  onPress={ref ? () => onOpenWorkspace(ref) : undefined}
+                  style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+                    styles.workspaceLabelRow,
+                    (pressed || hovered) && ref ? { backgroundColor: palette.hover } : null,
+                  ]}
+                >
+                  <View style={styles.iconSlot}>
+                    <Icon name={group.icon} size={13} color={palette.muted} />
+                  </View>
+                  <Text numberOfLines={1} style={styles.workspaceLabel}>
+                    {label}
+                  </Text>
+                </Pressable>
+                <View style={styles.workspaceRows}>{group.mainlines.map(renderRow)}</View>
+              </Fragment>
+            );
+          })
         : visible.map(renderRow)}
       {hiddenCount > 0 ? (
         <ListLink

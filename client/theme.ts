@@ -307,11 +307,14 @@ function buildStyles(p: SidebarPalette, m: SidebarMetrics) {
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
+      minHeight: m.compact ? 36 : 26,
       paddingLeft: 8,
       paddingRight: 12,
-      paddingTop: 6,
-      paddingBottom: 2,
+      marginTop: 2,
+      borderRadius: 8,
     },
+    /** 工作区下的会话行缩进到工作区名文字的起点，形成「项目 › 工作区 › 会话」三层。 */
+    workspaceRows: { paddingLeft: m.statusSlotWidth + 8 },
     workspaceLabel: { flexShrink: 1, fontSize: 12, lineHeight: 16, fontWeight: "500", color: p.muted },
     agentRow: {
       minHeight: m.rowMinHeight,

@@ -20,6 +20,7 @@ const en = {
     byProject: "By project",
     byTime: "By time",
     onlyActive: "Only running and needs attention",
+    showWorkspaces: "Show workspaces",
   },
   activity: {
     attention: "{{count}} need attention",
@@ -35,7 +36,7 @@ const en = {
   },
   workspace: {
     default: "Default",
-    a11y: "Workspace {{name}}",
+    a11y: "Open workspace {{name}}",
   },
   project: {
     unnamed: "Untitled project",
@@ -130,6 +131,7 @@ const zhCN = {
     byProject: "按项目",
     byTime: "按时间",
     onlyActive: "只看运行中与需处理",
+    showWorkspaces: "显示工作区",
   },
   activity: {
     attention: "{{count}} 需处理",
@@ -145,7 +147,7 @@ const zhCN = {
   },
   workspace: {
     default: "默认",
-    a11y: "工作区 {{name}}",
+    a11y: "打开工作区 {{name}}",
   },
   project: {
     unnamed: "未命名项目",

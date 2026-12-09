@@ -1,6 +1,7 @@
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
 import {
   type AgentRef,
+  type WorkspaceRef,
   type PluginSidebarViewProps,
   type ProjectRef,
   useAgents,
@@ -82,6 +83,7 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
       : ALL_HOSTS_ID;
   const filterHostId = selectedHostId === ALL_HOSTS_ID ? null : selectedHostId;
   const sortMode = prefs.values.sidebarSortMode;
+  const showWorkspaces = prefs.values.sidebarShowWorkspaces;
 
   // ---- 数据订阅 ----
   // 后台工作区里的会话不进主线，也不能落进「其他工作区」孤儿桶。
@@ -102,7 +104,7 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
     const map = new Map<string, WorkspaceProjectMeta>();
     for (const group of workspaceGroups) {
       const meta = decodeWorkspaceGroupKey(group.key);
-      for (const ref of group.items) map.set(ref.key, meta);
+      for (const ref of group.items) map.set(ref.key, { ...meta, ref });
     }
     return map;
   }, [workspaceGroups]);
@@ -160,6 +162,7 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
   // ---- 稳定回调 ----
   const { update } = prefs;
   const openAgent = useCallback((ref: AgentRef) => navigationRef.current.openAgent(ref), []);
+  const openWorkspace = useCallback((ref: WorkspaceRef) => navigationRef.current.openWorkspace(ref), []);
   const newWorkspace = useCallback((ref: ProjectRef) => navigationRef.current.openProject(ref), []);
   const selectHost = useCallback(
     (id: string) => update(() => ({ sidebarSelectedHostId: id })),
@@ -203,6 +206,8 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
       onToggleRows={toggleRows}
       onOpenProjectMenu={openProjectMenu}
       onOpenAgent={openAgent}
+      showWorkspaces={showWorkspaces}
+      onOpenWorkspace={openWorkspace}
     />
   );
 
@@ -283,7 +288,8 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
         {visible.map((item) => {
           const meta = workspaceMeta.get(item.workspaceKey);
           const projectName = meta ? meta.projectName || t("project.unnamed") : t("project.orphan");
-          const project = meta?.workspaceLabel ? `${projectName} · ${meta.workspaceLabel}` : projectName;
+          const project =
+            showWorkspaces && meta?.workspaceLabel ? `${projectName} · ${meta.workspaceLabel}` : projectName;
           const hostLabel = hostLabels.get(item.hostId) ?? item.hostId;
           return (
             <AgentRow
@@ -356,6 +362,17 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
             }}
           />
           <MenuDivider ui={ui} />
+          <MenuItem
+            ui={ui}
+            role="checkbox"
+            label={t("options.showWorkspaces")}
+            icon="FolderGit2"
+            checked={showWorkspaces}
+            onPress={() => {
+              update((prev) => ({ sidebarShowWorkspaces: !prev.sidebarShowWorkspaces }));
+              closeMenu();
+            }}
+          />
           <MenuItem
             ui={ui}
             role="checkbox"
