@@ -147,7 +147,8 @@ export interface Mainline {
 export interface MainlineFilter {
   /** null 表示全部主机。 */
   readonly hostId: string | null;
-  readonly onlyActive: boolean;
+  /** 只保留该状态的主线；null 表示不按状态筛。 */
+  readonly status: "attention" | "running" | null;
   /** 搜索命中的 ref.key；null 表示没有搜索。主线或任一子会话命中即保留。 */
   readonly matchKeys: ReadonlySet<string> | null;
 }
@@ -233,7 +234,7 @@ export function resolveMainlines(
     if (filter.hostId !== null && node.hostId !== filter.hostId) continue;
     if (status === "attention") attentionCount += 1;
     else if (status === "running") runningCount += 1;
-    if (filter.onlyActive && status !== "attention" && status !== "running") continue;
+    if (filter.status !== null && status !== filter.status) continue;
     if (filter.matchKeys && !summary?.matched) continue;
 
     mainlines.push({

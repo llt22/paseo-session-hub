@@ -17,10 +17,10 @@ Requires Paseo 0.20.0 or later on desktop, web, iOS, or Android. After installin
 ## Capabilities
 
 - Projects grouped as pinned, recent, and older, with five mainlines per project and "Show more" for the rest.
-- Animated icons for running, needs-attention, and failed sessions. The top bar counts sessions that need attention (including failed ones) and sessions that are running.
+- Animated icons for running, needs-attention, and failed sessions. The top bar counts sessions that need attention (including failed ones) and sessions that are running; tap either count to show only those sessions.
 - Search across project names, session titles, working directories, and host names.
 - Host switching when more than one host is connected.
-- View options: arrange by project or by time, show workspaces, show only active sessions.
+- View options: arrange by project or by time, and show workspaces.
 - A "Not a Git repo" tag on projects whose folder is not a Git repository.
 
 ## Data and limits

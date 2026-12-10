@@ -19,13 +19,13 @@ const en = {
     sortSection: "Arrange",
     byProject: "By project",
     byTime: "By time",
-    onlyActive: "Only running and needs attention",
     showWorkspaces: "Show workspaces",
   },
   activity: {
     attention: "{{count}} need attention",
     running: "{{count}} running",
-    onlyActive: "Only active",
+    filterAttention: "Show only sessions that need attention",
+    filterRunning: "Show only running sessions",
     showAll: "Show all",
   },
   tiers: {
@@ -130,13 +130,13 @@ const zhCN = {
     sortSection: "排列方式",
     byProject: "按项目",
     byTime: "按时间",
-    onlyActive: "只看运行中与需处理",
     showWorkspaces: "显示工作区",
   },
   activity: {
     attention: "{{count}} 需处理",
     running: "{{count}} 运行中",
-    onlyActive: "只看活跃",
+    filterAttention: "只看需处理的会话",
+    filterRunning: "只看运行中的会话",
     showAll: "显示全部",
   },
   tiers: {

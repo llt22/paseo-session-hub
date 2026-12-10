@@ -33,7 +33,7 @@ paseo agent update <agent-id> --label paseo.main=1
 **Status that bubbles up**
 - Running: a spinning loader. Needs attention (permission request and similar): an amber bell that swings twice, then rests. Error: the same bell in red. Idle: a faint dot.
 - When a sub-agent is waiting for permission, has failed, or is running, its mainline shows that status. Ordering and times use the latest activity in the whole subtree.
-- The top bar counts sessions that need attention (including failed ones) and sessions that are running, with the same icons. Tap the counts to show just those sessions; tap again to show all.
+- The top bar counts sessions that need attention (including failed ones) and sessions that are running, with the same icons. Each count is a button: tap "needs attention" or "running" to show only those sessions, and tap it again to show all.
 
 **Organized by project**
 - Projects are grouped as **Pinned → Recent → Older** (Older is collapsed). Recent holds active projects and the project you are in, plus up to six other recently used projects.
@@ -45,7 +45,7 @@ paseo agent update <agent-id> --label paseo.main=1
 **Find things fast**
 - Search matches project names, session titles, working directories, and host names.
 - Switch between hosts when more than one is connected, with status on each host.
-- View options: arrange by project or by time, show workspaces, and show only running and needs-attention sessions.
+- View options: arrange by project or by time, and show workspaces.
 
 **Workspaces (off by default)**
 - Turn on "Show workspaces" to group sessions under each workspace inside a project. Worktrees show a branch icon. Tap a workspace title to open it and start a new session there.

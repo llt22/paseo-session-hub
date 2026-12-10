@@ -57,7 +57,8 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
   const hosts = useHosts();
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [onlyActive, setOnlyActive] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<"attention" | "running" | null>(null);
+  const onlyActive = statusFilter !== null;
   const [olderExpanded, setOlderExpanded] = useState(false);
   const [expandedRows, setExpandedRows] = useState<ReadonlySet<string>>(EMPTY_SET);
   const [flatLimit, setFlatLimit] = useState(FLAT_PAGE_SIZE);
@@ -137,8 +138,8 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
   const activeRootRefKey = resolveActiveRootRefKey(topology, active.agent?.key ?? null);
 
   const { mainlines, hostActivity, attentionCount, runningCount } = useMemo(
-    () => resolveMainlines(topology, states, { hostId: filterHostId, onlyActive, matchKeys }),
-    [topology, states, filterHostId, onlyActive, matchKeys],
+    () => resolveMainlines(topology, states, { hostId: filterHostId, status: statusFilter, matchKeys }),
+    [topology, states, filterHostId, statusFilter, matchKeys],
   );
 
   const pinnedSet = useMemo(() => new Set(prefs.values.pinnedProjects), [prefs.values.pinnedProjects]);
@@ -217,7 +218,7 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
       if (isSearching && filterHostId !== null) {
         actions.push({ label: t("empty.searchAllHosts"), onPress: () => selectHost(ALL_HOSTS_ID) });
       }
-      if (onlyActive) actions.push({ label: t("empty.clearFilters"), onPress: () => setOnlyActive(false) });
+      if (onlyActive) actions.push({ label: t("empty.clearFilters"), onPress: () => setStatusFilter(null) });
       return <EmptyState ui={ui} title={t("empty.noMatches")} hint={t("empty.noMatchesHint")} actions={actions} />;
     }
     if (hosts.length === 0) return <EmptyState ui={ui} title={t("empty.noHosts")} hint={t("empty.noHostsHint")} />;
@@ -330,8 +331,7 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
       : prefs.status === "error"
         ? t("prefs.error", { error: prefs.error ?? "" })
         : null;
-  const filtersActive = sortMode !== "grouped" || onlyActive;
-  const activeCount = attentionCount + runningCount;
+  const filtersActive = sortMode !== "grouped";
 
   const renderMenu = () => {
     if (!menu) return null;
@@ -370,17 +370,6 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
             checked={showWorkspaces}
             onPress={() => {
               update((prev) => ({ sidebarShowWorkspaces: !prev.sidebarShowWorkspaces }));
-              closeMenu();
-            }}
-          />
-          <MenuItem
-            ui={ui}
-            role="checkbox"
-            label={t("options.onlyActive")}
-            icon="Activity"
-            checked={onlyActive}
-            onPress={() => {
-              setOnlyActive((v) => !v);
               closeMenu();
             }}
           />
@@ -491,44 +480,57 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
         <View style={styles.activeStrip}>
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{
-              selected: onlyActive,
-              disabled: activeCount === 0 && !onlyActive,
-            }}
-            accessibilityLabel={onlyActive ? t("activity.showAll") : t("activity.onlyActive")}
-            disabled={activeCount === 0 && !onlyActive}
-            onPress={() => setOnlyActive((v) => !v)}
+            accessibilityState={{ selected: statusFilter === "attention", disabled: attentionCount === 0 && statusFilter !== "attention" }}
+            accessibilityLabel={statusFilter === "attention" ? t("activity.showAll") : t("activity.filterAttention")}
+            disabled={attentionCount === 0 && statusFilter !== "attention"}
+            onPress={() => setStatusFilter((v) => (v === "attention" ? null : "attention"))}
             style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-              styles.activeCounts,
-              onlyActive && styles.activeCountsOn,
-              onlyActive || pressed
+              styles.activeChip,
+              statusFilter === "attention" && styles.activeChipOn,
+              attentionCount === 0 && statusFilter !== "attention" && styles.activeItemZero,
+              statusFilter === "attention" || pressed
                 ? { backgroundColor: palette.selected }
-                : hovered && activeCount > 0
+                : hovered && attentionCount > 0
                   ? { backgroundColor: palette.hover }
                   : null,
             ]}
           >
-            <View style={[styles.activeItem, attentionCount === 0 && styles.activeItemZero]}>
-              {attentionCount > 0 ? (
-                <RowStatusIcon status="attention" isError={false} palette={palette} />
-              ) : (
-                <Icon name="Bell" size={12} color={palette.muted} />
-              )}
-              <Text style={[styles.activeText, onlyActive && styles.textLit]}>
-                {t("activity.attention", { count: attentionCount })}
-              </Text>
-            </View>
-            <View style={[styles.activeItem, runningCount === 0 && styles.activeItemZero]}>
-              {runningCount > 0 ? (
-                <RowStatusIcon status="running" isError={false} palette={palette} />
-              ) : (
-                <Icon name="Loader2" size={13} color={palette.muted} />
-              )}
-              <Text style={[styles.activeText, onlyActive && styles.textLit]}>
-                {t("activity.running", { count: runningCount })}
-              </Text>
-            </View>
-            {onlyActive ? <Icon name="X" size={metrics.compact ? 14 : 12} color={palette.muted} /> : null}
+            {attentionCount > 0 ? (
+              <RowStatusIcon status="attention" isError={false} palette={palette} />
+            ) : (
+              <Icon name="Bell" size={12} color={palette.muted} />
+            )}
+            <Text style={[styles.activeText, statusFilter === "attention" && styles.textLit]}>
+              {t("activity.attention", { count: attentionCount })}
+            </Text>
+            {statusFilter === "attention" ? <Icon name="X" size={metrics.compact ? 14 : 12} color={palette.muted} /> : null}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: statusFilter === "running", disabled: runningCount === 0 && statusFilter !== "running" }}
+            accessibilityLabel={statusFilter === "running" ? t("activity.showAll") : t("activity.filterRunning")}
+            disabled={runningCount === 0 && statusFilter !== "running"}
+            onPress={() => setStatusFilter((v) => (v === "running" ? null : "running"))}
+            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+              styles.activeChip,
+              statusFilter === "running" && styles.activeChipOn,
+              runningCount === 0 && statusFilter !== "running" && styles.activeItemZero,
+              statusFilter === "running" || pressed
+                ? { backgroundColor: palette.selected }
+                : hovered && runningCount > 0
+                  ? { backgroundColor: palette.hover }
+                  : null,
+            ]}
+          >
+            {runningCount > 0 ? (
+              <RowStatusIcon status="running" isError={false} palette={palette} />
+            ) : (
+              <Icon name="Loader2" size={13} color={palette.muted} />
+            )}
+            <Text style={[styles.activeText, statusFilter === "running" && styles.textLit]}>
+              {t("activity.running", { count: runningCount })}
+            </Text>
+            {statusFilter === "running" ? <Icon name="X" size={metrics.compact ? 14 : 12} color={palette.muted} /> : null}
           </Pressable>
         </View>
 

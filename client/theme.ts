@@ -188,24 +188,18 @@ function buildStyles(p: SidebarPalette, m: SidebarMetrics) {
       borderRadius: 2,
       backgroundColor: p.accent,
     },
-    activeStrip: {
-      minHeight: 20,
-      paddingHorizontal: 2,
+    activeStrip: { flexDirection: "row", alignItems: "center", gap: 6 },
+    activeChip: {
       flexDirection: "row",
       alignItems: "center",
-    },
-    activeCounts: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
+      gap: 5,
       paddingHorizontal: 8,
       minHeight: m.compact ? 30 : 24,
       borderWidth: 1,
       borderColor: p.border,
       borderRadius: 6,
     },
-    activeCountsOn: { borderColor: p.muted },
-    activeItem: { flexDirection: "row", alignItems: "center", gap: 5 },
+    activeChipOn: { borderColor: p.muted },
     activeItemZero: { opacity: 0.5 },
     activeText: { fontSize: 12, lineHeight: 16, color: p.muted },
     banner: {
