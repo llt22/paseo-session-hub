@@ -33,7 +33,7 @@ paseo agent update <agent-id> --label paseo.main=1
 **Status that bubbles up**
 - Running: a spinning loader. Needs attention (permission request and similar): an amber bell that swings twice, then rests. Error: the same bell in red. Idle: a faint dot.
 - When a sub-agent is waiting for permission, has failed, or is running, its mainline shows that status. Ordering and times use the latest activity in the whole subtree.
-- The top bar counts sessions that need attention (including failed ones) and sessions that are running, with the same icons. Tap "Only active" next to the counts to show just those.
+- The top bar counts sessions that need attention (including failed ones) and sessions that are running, with the same icons. Tap the counts to show just those sessions; tap again to show all.
 
 **Organized by project**
 - Projects are grouped as **Pinned → Recent → Older** (Older is collapsed). Recent holds active projects and the project you are in, plus up to six other recently used projects.
