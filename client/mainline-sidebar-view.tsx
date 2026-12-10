@@ -500,6 +500,7 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
             onPress={() => setOnlyActive((v) => !v)}
             style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
               styles.activeCounts,
+              onlyActive && styles.activeCountsOn,
               onlyActive || pressed
                 ? { backgroundColor: palette.selected }
                 : hovered && activeCount > 0
