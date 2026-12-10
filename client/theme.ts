@@ -204,6 +204,7 @@ function buildStyles(p: SidebarPalette, m: SidebarMetrics) {
       borderRadius: 5,
     },
     activeItem: { flexDirection: "row", alignItems: "center", gap: 5 },
+    activeItemZero: { opacity: 0.5 },
     activeText: { fontSize: 12, lineHeight: 16, color: p.muted },
     banner: {
       borderWidth: 1,

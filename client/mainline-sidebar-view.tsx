@@ -488,43 +488,48 @@ export function MainlineSidebarView({ active, navigation, theme, layout }: Plugi
           </View>
         </View>
 
-        {activeCount > 0 || onlyActive ? (
-          <View style={styles.activeStrip}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: onlyActive }}
-              accessibilityLabel={onlyActive ? t("activity.showAll") : t("activity.onlyActive")}
-              onPress={() => setOnlyActive((v) => !v)}
-              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-                styles.activeCounts,
-                onlyActive || pressed
-                  ? { backgroundColor: palette.selected }
-                  : hovered
-                    ? { backgroundColor: palette.hover }
-                    : null,
-              ]}
-            >
+        <View style={styles.activeStrip}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{
+              selected: onlyActive,
+              disabled: activeCount === 0 && !onlyActive,
+            }}
+            accessibilityLabel={onlyActive ? t("activity.showAll") : t("activity.onlyActive")}
+            disabled={activeCount === 0 && !onlyActive}
+            onPress={() => setOnlyActive((v) => !v)}
+            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+              styles.activeCounts,
+              onlyActive || pressed
+                ? { backgroundColor: palette.selected }
+                : hovered && activeCount > 0
+                  ? { backgroundColor: palette.hover }
+                  : null,
+            ]}
+          >
+            <View style={[styles.activeItem, attentionCount === 0 && styles.activeItemZero]}>
               {attentionCount > 0 ? (
-                <View style={styles.activeItem}>
-                  <RowStatusIcon status="attention" isError={false} palette={palette} />
-                  <Text style={[styles.activeText, onlyActive && styles.textLit]}>
-                    {t("activity.attention", { count: attentionCount })}
-                  </Text>
-                </View>
-              ) : null}
+                <RowStatusIcon status="attention" isError={false} palette={palette} />
+              ) : (
+                <Icon name="Bell" size={12} color={palette.muted} />
+              )}
+              <Text style={[styles.activeText, onlyActive && styles.textLit]}>
+                {t("activity.attention", { count: attentionCount })}
+              </Text>
+            </View>
+            <View style={[styles.activeItem, runningCount === 0 && styles.activeItemZero]}>
               {runningCount > 0 ? (
-                <View style={styles.activeItem}>
-                  <RowStatusIcon status="running" isError={false} palette={palette} />
-                  <Text style={[styles.activeText, onlyActive && styles.textLit]}>
-                    {t("activity.running", { count: runningCount })}
-                  </Text>
-                </View>
-              ) : null}
-              {activeCount === 0 ? <Text style={styles.activeText}>{t("activity.none")}</Text> : null}
-              {onlyActive ? <Icon name="X" size={metrics.compact ? 14 : 12} color={palette.muted} /> : null}
-            </Pressable>
-          </View>
-        ) : null}
+                <RowStatusIcon status="running" isError={false} palette={palette} />
+              ) : (
+                <Icon name="Loader2" size={13} color={palette.muted} />
+              )}
+              <Text style={[styles.activeText, onlyActive && styles.textLit]}>
+                {t("activity.running", { count: runningCount })}
+              </Text>
+            </View>
+            {onlyActive ? <Icon name="X" size={metrics.compact ? 14 : 12} color={palette.muted} /> : null}
+          </Pressable>
+        </View>
 
         {prefsProblem ? (
           <PrefsBanner

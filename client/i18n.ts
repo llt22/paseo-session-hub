@@ -25,7 +25,6 @@ const en = {
   activity: {
     attention: "{{count}} need attention",
     running: "{{count}} running",
-    none: "No active sessions",
     onlyActive: "Only active",
     showAll: "Show all",
   },
@@ -137,7 +136,6 @@ const zhCN = {
   activity: {
     attention: "{{count}} 需处理",
     running: "{{count}} 运行中",
-    none: "当前无活跃会话",
     onlyActive: "只看活跃",
     showAll: "显示全部",
   },
