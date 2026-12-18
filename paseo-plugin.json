@@ -2,6 +2,7 @@
   "id": "session-hub",
   "name": "Session Sidebar",
   "description": "Your Paseo sessions, listed directly in the sidebar and grouped by project. No more opening workspaces one by one, and you see at a glance what's running, waiting for permission, or failed.",
+  "icon": "assets/icon.png",
   "media": [
     "assets/screenshot-en.png"
   ],

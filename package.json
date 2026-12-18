@@ -7,6 +7,7 @@
     "index.client.tsx",
     "client/",
     "shared/",
+    "assets/icon.png",
     "assets/screenshot-en.png",
     "assets/screenshot-zh-CN.png",
     "OVERVIEW.md",
